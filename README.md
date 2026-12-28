@@ -94,8 +94,9 @@ We'll go over how to use this in more detail later on.
 
 If you're not using Docker, you can run `stampy` on your server directly after
 you deploy your code. Download the binary for your OS and CPU architecture from
-[GitHub Releases](https://github.com/nickjj/stampy/releases). Here's a few curl
-shortcuts:
+[GitHub Releases](https://github.com/nickjj/stampy/releases).
+
+1. Download it for your OS:
 
 ```sh
 # Linux (amd64 and arm64)
@@ -105,8 +106,11 @@ curl -fsSL "https://github.com/nickjj/stampy/releases/download/v0.1.0/stampy-lin
 # macOS (Apple Silicon and Intel)
 curl -fsSL "https://github.com/nickjj/stampy/releases/download/v0.1.0/stampy-darwin-$(uname -m)" \
   -o stampy
+```
 
-# Make it executable and put it somewhere on your system path:
+2. Make it executable and put it somewhere on your `PATH`:
+
+```sh
 chmod +x stampy && sudo mv stampy /usr/local/bin/
 ```
 
