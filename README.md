@@ -100,12 +100,17 @@ shortcuts:
 ```sh
 # Linux (amd64 and arm64)
 curl -fsSL "https://github.com/nickjj/stampy/releases/download/v0.1.0/stampy-linux-$(uname -m)" \
-  -o /usr/local/bin/stampy && chmod +x /usr/local/bin/stampy
+  -o stampy
 
 # macOS (Apple Silicon and Intel)
 curl -fsSL "https://github.com/nickjj/stampy/releases/download/v0.1.0/stampy-darwin-$(uname -m)" \
-  -o /usr/local/bin/stampy && chmod +x /usr/local/bin/stampy
+  -o stampy
+
+# Make it executable and put it somewhere on your system path:
+chmod +x stampy && sudo mv stampy /usr/local/bin/
 ```
+
+You should be able to run `stampy --version` and get the version back.
 
 ### Verification
 
