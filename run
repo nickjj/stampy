@@ -1,0 +1,313 @@
+#!/usr/bin/env bash
+
+set -o errexit
+set -o pipefail
+
+# Disable tty allocation for Docker when none is available, such as in CI or
+# when you pipe something into the run script. 0 = stdin, 1 = stdout.
+TTY="${TTY:-}"
+if [ -t 0 ] && [ -t 1 ]; then
+  TTY="-it"
+fi
+
+DEV_IMAGE="${DEV_IMAGE:-stampy-dev}"
+
+# -----------------------------------------------------------------------------
+# Helper functions start with _ and aren't listed in this script's help menu.
+# -----------------------------------------------------------------------------
+
+_docker_dev() {
+  if ! docker image inspect "${DEV_IMAGE}" >/dev/null 2>&1; then
+    docker build --target build -t "${DEV_IMAGE}" .
+  fi
+
+  local env_args=()
+  [ -n "${CGO_ENABLED:-}" ] && env_args+=(-e "CGO_ENABLED=${CGO_ENABLED}")
+  [ -n "${GOOS:-}" ] && env_args+=(-e "GOOS=${GOOS}")
+  [ -n "${GOARCH:-}" ] && env_args+=(-e "GOARCH=${GOARCH}")
+
+  # shellcheck disable=SC2086
+  docker container run --rm ${TTY} \
+    -v "${PWD}:/app" \
+    -u "$(id -u):$(id -g)" \
+    -e HOME=/tmp \
+    -e GOCACHE=/tmp/go-cache \
+    "${env_args[@]}" \
+    "${DEV_IMAGE}" "${@}"
+}
+
+_go_bin() {
+  if command -v "${1}" >/dev/null 2>&1; then
+    command "${@}"
+    return
+  fi
+
+  _docker_dev "${@}"
+}
+
+_go() {
+  _go_bin go "${@}"
+}
+
+# -----------------------------------------------------------------------------
+
+go() {
+  # Run any Go command locally or inside the build container
+  _go "${@}"
+}
+
+shell() {
+  # Start a shell session in the Go build container
+  _docker_dev bash "${@}"
+}
+
+stampy() {
+  # Run stampy via go run
+  _go run . "${@}"
+}
+
+# shellcheck disable=SC2120
+lint:dockerfile() {
+  # Lint Dockerfile
+  local cmd=(hadolint)
+
+  if ! command -v hadolint >/dev/null 2>&1; then
+    cmd=(docker container run --rm -i -v "${PWD}:/mnt" -w /mnt hadolint/hadolint hadolint)
+  fi
+
+  if [ -f ".hadolint.yaml" ]; then
+    "${cmd[@]}" --config .hadolint.yaml "${@}" - <Dockerfile
+  else
+    "${cmd[@]}" "${@}" - <Dockerfile
+  fi
+}
+
+lint:shell() {
+  # Lint shell scripts
+  local cmd=(shellcheck)
+
+  if ! command -v shellcheck >/dev/null 2>&1; then
+    cmd=(docker container run --rm -i -v "${PWD}:/mnt" koalaman/shellcheck:stable)
+  fi
+
+  find . -type f \
+    ! -path "./.git/*" \
+    ! -path "./dist/*" \
+    -exec grep --quiet '^#!.*sh' {} \; -exec "${cmd[@]}" {} +
+}
+
+# shellcheck disable=SC2120
+lint() {
+  # Lint Go code
+  local cmd=(golangci-lint)
+
+  if ! command -v golangci-lint >/dev/null 2>&1; then
+    cmd=(docker container run --rm -i -v "${PWD}:/mnt" -w /mnt golangci/golangci-lint:latest golangci-lint)
+  fi
+
+  "${cmd[@]}" run "${@}"
+}
+
+# shellcheck disable=SC2120
+format:shell() {
+  # Format shell scripts
+  local cmd=(shfmt)
+
+  if ! command -v shfmt >/dev/null 2>&1; then
+    cmd=(docker container run --rm -i -v "${PWD}:/mnt" -u "$(id -u):$(id -g)" -w /mnt mvdan/shfmt:v3)
+  fi
+
+  local maybe_write=("--write")
+
+  for arg in "${@}"; do
+    if [ "${arg}" == "-d" ] || [ "${arg}" == "--diff" ]; then
+      unset "maybe_write[0]"
+    fi
+  done
+
+  "${cmd[@]}" "${maybe_write[@]}" "${@}" .
+}
+
+# shellcheck disable=SC2120
+format() {
+  # Format Go code, supports --diff to show the diff and exit 1 if unformatted
+  local diff="0"
+
+  for arg in "${@}"; do
+    if [ "${arg}" == "--diff" ]; then
+      diff="1"
+    fi
+  done
+
+  if [ "${diff}" == "1" ]; then
+    local diff
+    diff="$(_go_bin gofmt -d .)"
+
+    if [ -n "${diff}" ]; then
+      printf "%s\n" "${diff}" >&2
+      return 1
+    fi
+
+    return
+  fi
+
+  _go_bin gofmt -w .
+}
+
+quality() {
+  # Perform all code quality commands together
+  lint:dockerfile
+  lint:shell
+  lint
+
+  format:shell
+  format
+}
+
+test() {
+  # Run test suite, supports -race, -shuffle or anything go test supports.
+  _go test -count=1 "${@}" ./...
+}
+
+test:cover() {
+  # Get test coverage and print missing line numbers, optionally pass --html.
+  local html="0"
+  local count="${#}"
+
+  while [ "${count}" -gt 0 ]; do
+    if [ "${1}" == "--html" ]; then
+      html="1"
+    else
+      set -- "${@}" "${1}"
+    fi
+
+    shift
+    ((count--))
+  done
+
+  local cov_file
+  cov_file="$(mktemp -p . .coverage.XXXXXX)"
+  trap 'rm -f "${cov_file}"' RETURN
+
+  test -coverprofile="${cov_file}" "${@}"
+  _go tool cover -func="${cov_file}"
+
+  if [ "${html}" == "1" ]; then
+    _go tool cover -html="${cov_file}" -o coverage.html
+    printf "\nHTML coverage report written to: coverage.html\n"
+    return
+  fi
+
+  # Group uncovered statement blocks (ending in " 0") from Go's coverprofile
+  # by filename and format them as compact line ranges (e.g., 22-23, 60).
+  printf "\nMissing coverage:\n"
+  awk -F'[:., ]+' '/ 0$/ {
+    sub(".*/", "")
+    if ($7 > 0) {
+      f = $1 "." $2
+      r = ($3 == $5 ? $3 : $3 "-" $5)
+      lines[f] = (lines[f] ? lines[f] ", " : "") r
+    }
+  }
+  END {
+    for (f in lines) printf "  %-12s %s\n", f ":", lines[f]
+  }' "${cov_file}" | sort
+}
+
+build() {
+  # Build the binary into dist/
+  local version="${VERSION:-dev}"
+  local os=""
+  local arch=""
+
+  if ! command -v go >/dev/null 2>&1; then
+    case "$(uname -s)" in
+    Darwin) os="darwin" ;;
+    Linux) os="linux" ;;
+    esac
+
+    case "$(uname -m)" in
+    x86_64 | amd64) arch="amd64" ;;
+    arm64 | aarch64) arch="arm64" ;;
+    esac
+  fi
+
+  mkdir -p dist
+
+  CGO_ENABLED=0 GOOS="${os}" GOARCH="${arch}" _go build \
+    -trimpath \
+    -ldflags="-s -w -X main.version=${version}" \
+    -o dist/ \
+    .
+}
+
+build:release() {
+  # Build cross-platform release binaries and checksums into dist/
+  local version="${VERSION:-dev}"
+
+  rm -rf dist
+  mkdir -p dist
+
+  for target in \
+    linux/x86_64 \
+    linux/aarch64 \
+    darwin/x86_64 \
+    darwin/arm64 \
+    windows/x86_64 \
+    windows/aarch64; do
+
+    local os="${target%/*}"
+    local release_arch="${target#*/}"
+    local goarch="${release_arch}"
+    local ext=""
+
+    case "${release_arch}" in
+    x86_64) goarch="amd64" ;;
+    aarch64) goarch="arm64" ;;
+    esac
+
+    [ "${os}" == "windows" ] && ext=".exe"
+
+    CGO_ENABLED=0 GOOS="${os}" GOARCH="${goarch}" _go build \
+      -trimpath \
+      -ldflags="-s -w -X main.version=${version}" \
+      -o "dist/stampy-${os}-${release_arch}${ext}" \
+      .
+  done
+
+  (cd dist && sha256sum stampy-* >checksums.txt)
+}
+
+release() {
+  # Prepare a release, requires: https://github.com/nickjj/git-release
+  git-release --skip-sources "${@}"
+}
+
+deps:outdated() {
+  # List installed Go modules that are outdated
+  _go list -u -m -f "{{if and (not .Indirect) .Update}}{{.}}{{end}}" all
+}
+
+deps:upgrade() {
+  # Upgrade Go module dependencies to their latest minor / patch versions
+  _go get -u ./...
+  _go mod tidy
+}
+
+clean() {
+  # Remove build outputs and temporary test / coverage files
+  rm -rf dist/ coverage.out coverage.html c.out .coverage.*
+  _go clean -testcache
+}
+
+help() {
+  printf "%s <task> [args]\n\nTasks:\n" "${0}"
+
+  compgen -A function | grep -v "^_" | cat -n
+
+  printf "\nExtended help:\n  Each task has comments for general usage\n"
+}
+
+# This idea is heavily inspired by: https://github.com/adriancooney/Taskfile
+TIMEFORMAT=$'\nTask completed in %3lR'
+time "${@:-help}"

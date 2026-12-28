@@ -1,0 +1,42 @@
+---
+name: "CI"
+
+on:
+  push:
+    branches:
+      - "main"
+  pull_request:
+
+jobs:
+  ci:
+    runs-on: "ubuntu-24.04"
+
+    steps:
+      - name: "Checkout"
+        uses: "actions/checkout@v7"
+
+      - name: "Set up Go"
+        uses: "actions/setup-go@v7"
+        with:
+          go-version-file: "go.mod"
+
+      - name: "Lint and format"
+        run: |
+          ./run lint:dockerfile
+          ./run lint:shell
+          ./run format:shell --diff
+          ./run format --diff
+          ./run lint
+
+      - name: "Test"
+        run: |
+          ./run test:cover -race
+
+      - name: "Build"
+        env:
+          VERSION: "v0.0.0-ci"
+        run: |
+          ./run build
+          ./dist/stampy --version | grep --fixed-strings --quiet "${VERSION}"
+          docker build --build-arg VERSION="${VERSION}" -t stampy:ci .
+          docker run --rm stampy:ci --version | grep --fixed-strings "${VERSION}"

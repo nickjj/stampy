@@ -1,0 +1,12 @@
+.git/
+.github/
+dist/
+
+*.md
+.coverage.*
+.editorconfig
+.gitignore
+.hadolint.yaml
+c.out
+coverage.html
+coverage.out

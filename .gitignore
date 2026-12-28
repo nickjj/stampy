@@ -1,0 +1,17 @@
+# Build outputs.
+/dist/
+/stampy
+/stampy.exe
+
+# Test and coverage artifacts.
+/*.out
+/*.test
+/.coverage.*
+/coverage.html
+
+# Editor and OS files.
+*.swp
+*~
+.DS_Store
+.idea/
+.vscode/
