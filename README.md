@@ -134,7 +134,10 @@ their exact outputs:
 ### CLI Help
 
 ```sh
-$ stampy --help
+stampy --help
+```
+
+```sh
 Digest and compress files along with creating a manifest file to track them.
 
 Usage: stampy <command> <dirs...> [options]
@@ -150,7 +153,10 @@ Run 'stampy <command> --help' for command-specific options and examples.
 #### Digest
 
 ```sh
-$ stampy digest --help
+stampy digest --help
+```
+
+```sh
 Generate digested files and manifest.
 
 Usage:
@@ -194,7 +200,10 @@ Examples:
 #### Clean
 
 ```sh
-$ stampy clean --help
+stampy clean --help
+```
+
+```sh
 Delete unreferenced digested files.
 
 Usage:
