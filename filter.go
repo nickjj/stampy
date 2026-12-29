@@ -2,6 +2,7 @@ package main
 
 import (
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
@@ -78,4 +79,11 @@ func splitExt(filename string) (name, ext string) {
 	}
 
 	return strings.TrimSuffix(filename, ext), ext
+}
+
+// isCompressedExt reports whether an ext matches any compressor extension.
+func isCompressedExt(ext string) bool {
+	return slices.ContainsFunc(supportedCompressors, func(c compressor) bool {
+		return c.ext == ext
+	})
 }

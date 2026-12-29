@@ -146,15 +146,9 @@ func shouldSkip(relPath string, opts options) bool {
 	filename := path.Base(relPath)
 	_, ext := splitExt(filename)
 
-	// supportedCompressors is used because we always want to skip digesting
-	// files that are already compressed regardless of the --compress flag.
-	isCompressed := slices.ContainsFunc(supportedCompressors, func(c compressor) bool {
-		return c.ext == ext
-	})
-
 	// More expensive options like file globbing go last due to short circuiting.
 	return filename == opts.manifest ||
-		isCompressed ||
+		isCompressedExt(ext) ||
 		digestedFileRegex.MatchString(filename) ||
 		!matchesFilter(relPath, opts.include, opts.exclude)
 }

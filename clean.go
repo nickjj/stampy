@@ -124,9 +124,7 @@ func isCleanable(relPath string, opts options, files map[string]struct{}) bool {
 
 	// Strip the compressor extension so checks use the underlying file, for example
 	// "app.css.gz" gets turned into "app.css".
-	isCompressed := slices.ContainsFunc(supportedCompressors, func(c compressor) bool {
-		return c.ext == ext
-	})
+	isCompressed := isCompressedExt(ext)
 	if isCompressed {
 		relPath = strings.TrimSuffix(relPath, ext)
 		filename = path.Base(relPath)
