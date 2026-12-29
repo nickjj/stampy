@@ -166,16 +166,16 @@ func digestFile(inRoot, outRoot *os.Root, relPath string, opts options) (string,
 		return "", err
 	}
 
-	dir, filename := path.Split(relPath)
-	name, ext := splitExt(filename)
-	digestedPath := fmt.Sprintf("%s%s-%x%s", dir, name, md5.Sum(data), ext)
+	dir := path.Dir(relPath)
+	name, ext := splitExt(path.Base(relPath))
+	digestedPath := path.Join(dir, fmt.Sprintf("%s-%x%s", name, md5.Sum(data), ext))
 
 	if opts.dryRun {
 		return digestedPath, nil
 	}
 
-	if dir != "" {
-		if err := outRoot.MkdirAll(path.Clean(dir), 0o755); err != nil {
+	if dir != "." {
+		if err := outRoot.MkdirAll(dir, 0o755); err != nil {
 			return "", err
 		}
 	}
