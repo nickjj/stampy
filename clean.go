@@ -134,18 +134,12 @@ func isCleanable(relPath string, opts options, files map[string]struct{}) bool {
 
 	isDigested := digestedFileRegex.MatchString(filename)
 
-	if opts.all {
-		if !isDigested && !isCompressed {
-			return false
-		}
-	} else {
-		_, inManifest := files[relPath]
-		if !isDigested || inManifest {
-			return false
-		}
+	_, inManifest := files[relPath]
+	if (isDigested && !inManifest) || (opts.all && isCompressed) {
+		return matchesFilter(undigestRelPath(relPath), opts.include, opts.exclude)
 	}
 
-	return matchesFilter(undigestRelPath(relPath), opts.include, opts.exclude)
+	return false
 }
 
 // removeFile deletes the relative path to root, ignoring os.ErrNotExist so
