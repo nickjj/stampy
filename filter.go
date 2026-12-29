@@ -30,12 +30,15 @@ func matchesFilter(relPath string, include, exclude []string) bool {
 //     depth without "/" ("vendor") or from the root with "/" ("admin/css").
 func matchesAny(relPath string, patterns []string) bool {
 	filename := path.Base(relPath)
+	dir := path.Dir(relPath)
 
 	for _, pattern := range patterns {
+		hasSlash := strings.Contains(pattern, "/")
+
 		// Conventions #1 and #2: patterns without "/" match against the
-		// filename only; patterns with "/" match against the full relPath.
+		// filename only, patterns with "/" match against the full relPath.
 		target := filename
-		if strings.Contains(pattern, "/") {
+		if hasSlash {
 			target = relPath
 		}
 
@@ -45,19 +48,18 @@ func matchesAny(relPath string, patterns []string) bool {
 
 		// Convention #3: plain directory names without glob syntax ("css" or
 		// "admin/css") match all files inside that directory recursively.
-		if !strings.ContainsAny(pattern, globChars) {
-			if strings.Contains(pattern, "/") {
-				// Anchored path ("assets/vendor" matches "assets/vendor/app.js").
-				if strings.HasPrefix(relPath, pattern+"/") {
+		if strings.ContainsAny(pattern, globChars) {
+			continue
+		}
+
+		if hasSlash {
+			if strings.HasPrefix(relPath, pattern+"/") {
+				return true
+			}
+		} else if dir != "." {
+			for segment := range strings.SplitSeq(dir, "/") {
+				if segment == pattern {
 					return true
-				}
-			} else if dir := path.Dir(relPath); dir != "." {
-				// Unanchored directory name ("vendor" matches "vendor/app.js"
-				// as well as "assets/vendor/app.js").
-				for segment := range strings.SplitSeq(dir, "/") {
-					if segment == pattern {
-						return true
-					}
 				}
 			}
 		}
