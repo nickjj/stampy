@@ -21,14 +21,13 @@ func matchesFilter(relPath string, include, exclude []string) bool {
 
 // matchesAny reports whether relPath matches any of the glob patterns.
 //
-// Matching follows fd / rg conventions:
-//  1. Patterns without "/" ("*.js") match against the filename only, they
-//     match recursively in a directory acting the same as "**/*.js".
-//  2. Patterns with "/" ("vendor/*.js") match against files only within
-//     that directory level. You can use "**" to match recursively in a
-//     directory (--exclude "vendor/**/*.ico").
-//  3. Plain directory names without glob characters ("css" or "admin/css")
-//     match everything recursively in that directory.
+// Matching follows similar glob conventions to rg and fd:
+//  1. Patterns without "/" ("*.js") match only the filename, so they
+//     apply at any depth (acting the same as "**/*.js").
+//  2. Patterns with "/" match against the full relative path, where "*"
+//     matches one level ("vendor/*.js") and "**" is recursive ("vendor/**").
+//  3. Plain directory names without glob syntax match recursively at any
+//     depth without "/" ("vendor") or from the root with "/" ("admin/css").
 func matchesAny(relPath string, patterns []string) bool {
 	filename := path.Base(relPath)
 
