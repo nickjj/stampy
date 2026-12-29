@@ -19,6 +19,25 @@ import (
 // digest scans the input path and concurrently processes files that match the
 // filter options. It also writes out the manifest JSON file.
 func digest(inRoot, outRoot *os.Root, opts options) ([]string, error) {
+	sameRoot := inRoot == outRoot
+
+	// We're doing all of this extra work because input and output roots can be
+	// passed in like: ./public vs public/ vs ./public/ and these are all the same.
+	// Doing inRoot == outRoot won't handle the variations but os.SameFile does.
+	if !sameRoot {
+		inInfo, err := inRoot.Stat(".")
+		if err != nil {
+			return nil, fmt.Errorf("stat %q: %w", inRoot.Name(), err)
+		}
+
+		outInfo, err := outRoot.Stat(".")
+		if err != nil {
+			return nil, fmt.Errorf("stat %q: %w", outRoot.Name(), err)
+		}
+
+		sameRoot = os.SameFile(inInfo, outInfo)
+	}
+
 	var (
 		// We want to limit processing / the number of goroutines to something that
 		// won't overload file descriptors (ulimit), so it caps out at 64.
@@ -65,7 +84,7 @@ func digest(inRoot, outRoot *os.Root, opts options) ([]string, error) {
 
 			// Given this happens before locking, it allows N number of files to be
 			// processed based on available CPU cores thanks to the semaphore.
-			digestedPath, err := digestFile(inRoot, outRoot, relPath, opts)
+			digestedPath, err := digestFile(inRoot, outRoot, relPath, opts, sameRoot)
 
 			// This protects against race conditions where 2 goroutines might modify
 			// these values at the exact same time. This forces a lock to avoid
@@ -116,16 +135,25 @@ func digest(inRoot, outRoot *os.Root, opts options) ([]string, error) {
 	// This is a complete micro optimization so Go doesn't have to expand the
 	// capacity of the slice in the loop below. With thousands of files it may
 	// only save tens of microseconds, but I'm doing it because we can!
-	//
-	// That extra +1 in created accounts for adding the manifest file itself
-	// after the loop below.
 	filesPerAsset := 1 + (2 * len(opts.compressors))
-	created := make([]string, 0, (len(manifest)*filesPerAsset)+1)
 
+	// Account for the original file when outputting to a different directory.
+	if !sameRoot {
+		filesPerAsset++
+	}
+
+	// That extra +1 accounts for adding the manifest file itself after the loop.
+	created := make([]string, 0, (len(manifest)*filesPerAsset)+1)
 	outDir := outRoot.Name()
 
 	for _, relPath := range slices.Sorted(maps.Keys(manifest)) {
 		digestedPath := manifest[relPath]
+
+		// Original files are only newly created when outputting to a different dir.
+		if !sameRoot {
+			created = append(created, path.Join(outDir, relPath))
+		}
+
 		created = append(created, path.Join(outDir, digestedPath))
 
 		for _, c := range opts.compressors {
@@ -155,7 +183,7 @@ func shouldSkip(relPath string, opts options) bool {
 
 // digestFile reads the input path, computes its MD5-digested path and writes
 // the digested file along with compressed copies to their output path.
-func digestFile(inRoot, outRoot *os.Root, relPath string, opts options) (string, error) {
+func digestFile(inRoot, outRoot *os.Root, relPath string, opts options, sameRoot bool) (string, error) {
 	info, err := inRoot.Stat(relPath)
 	if err != nil {
 		return "", err
@@ -181,6 +209,15 @@ func digestFile(inRoot, outRoot *os.Root, relPath string, opts options) (string,
 	}
 
 	perm := info.Mode().Perm()
+
+	// Only write the original file when outputting to a different directory.
+	// Overwriting it in-place would fail on read-only source files and bump
+	// mtimes which would affect HTTP headers (Last-Modified / ETag).
+	if !sameRoot {
+		if err := outRoot.WriteFile(relPath, data, perm); err != nil {
+			return "", err
+		}
+	}
 
 	if err := outRoot.WriteFile(digestedPath, data, perm); err != nil {
 		return "", err

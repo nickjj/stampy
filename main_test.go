@@ -639,11 +639,12 @@ func TestCLI_DigestCustomOutputAndGzip(t *testing.T) {
 		t.Fatalf("manifest missing css/app.css: %v", manifest)
 	}
 
-	// Expect .manifest.json, digested file, original .gz and digested .gz.
+	// Expect these files (including the original).
 	assertFiles(t, outDir, []string{
 		defaultManifestFilename,
 		digested,
 		digested + ".gz",
+		"css/app.css",
 		"css/app.css.gz",
 	})
 
@@ -674,10 +675,42 @@ func TestCLI_DigestCustomOutputAndGzip(t *testing.T) {
 		t.Errorf("decompressed = %q, want %q", decompressed, cssBody)
 	}
 
-	// Clean --all automatically removes digested, .gz and manifest files.
+	// Clean --all removes digested, .gz and manifest files while leaving the
+	// copied original source file intact.
 	mustRunCLI(t, "clean", "--all", outDir)
 
-	assertFiles(t, outDir, nil)
+	assertFiles(t, outDir, []string{"css/app.css"})
+
+	// Dry run with a separate --output directory counts the copied original file
+	// alongside the digested file and manifest.
+	dryOutDir := t.TempDir()
+	dryStdout := mustRunCLI(t, "digest", inDir, "--output", dryOutDir, "--dry-run")
+	if !strings.Contains(dryStdout, "Dry run: 3 files would be created (no files were modified).") {
+		t.Errorf("unexpected --output dry-run stdout:\n%s", dryStdout)
+	}
+
+	// Passing --output pointing to the same directory via a different path
+	// representation should behave like an in-place digest without rewriting
+	// the original file.
+	beforeInfo, err := os.Stat(srcPath)
+	if err != nil {
+		t.Fatalf("stat %s: %v", srcPath, err)
+	}
+
+	altSameDir := filepath.Join(inDir, "..", filepath.Base(inDir)) + "/"
+	stdout := mustRunCLI(t, "digest", inDir, "--output", altSameDir)
+	if strings.Contains(stdout, filepath.ToSlash(srcPath)+"\n") {
+		t.Errorf("expected in-place --output not to list original file in stdout:\n%s", stdout)
+	}
+
+	afterInfo, err := os.Stat(srcPath)
+	if err != nil {
+		t.Fatalf("stat %s after digest: %v", srcPath, err)
+	}
+
+	if !beforeInfo.ModTime().Equal(afterInfo.ModTime()) {
+		t.Errorf("expected original file mtime %v to remain unchanged, got %v", beforeInfo.ModTime(), afterInfo.ModTime())
+	}
 }
 
 func TestCLI_CustomManifestAndEnvVars(t *testing.T) {
@@ -717,12 +750,13 @@ func TestCLI_CustomManifestAndEnvVars(t *testing.T) {
 		t.Fatalf("expected flag.json to override STAMPY_MANIFEST: %v", err)
 	}
 
-	// Clean --all picks up STAMPY_MANIFEST and STAMPY_QUIET from env and cleans all files.
+	// Clean --all picks up STAMPY_MANIFEST and STAMPY_QUIET from env and cleans
+	// generated files while leaving the copied original source file intact.
 	stdout = mustRunCLIWithEnv(t, env, "clean", "--all", outDir)
 	if stdout != "" {
 		t.Errorf("expected empty stdout on env clean, got %q", stdout)
 	}
-	assertFiles(t, outDir, nil)
+	assertFiles(t, outDir, []string{"app.css"})
 
 	// Valid STAMPY_DRY_RUN=true previews changes without modifying disk.
 	dryDir := t.TempDir()

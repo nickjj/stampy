@@ -492,10 +492,11 @@ I'm sure you can figure out how to use these snippets in your application!
 
 This applies to all examples:
 
-**If you're using a front-end build tool** like `esbuild` or `tailwindcss`,
-you're likely already committing your source files in `assets/` and git
-ignoring your digested output directory (for example, `public/*` with
-`!public/.keep`). In that setup, **you don't need any extra rules for Stampy**.
+**If you're using a front-end build tool** like `esbuild` or `tailwindcss` or
+**you're using the `--output` flag**, you're likely already committing your
+source files in `assets/` and git ignoring your digested output directory (for
+example, `public/*` with `!public/.keep`). In that setup, **you don't need any
+extra rules for Stampy**.
 
 **If you're skipping a front-end build tool or running `stampy digest` where
 your input and output directories are the same**, then add these 3 rules to

@@ -7,6 +7,10 @@ Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Copy original source files to `--output` when it differs from the input directory
+
 ## [v0.1.0] - 2026-12-28
 
 ### Added
