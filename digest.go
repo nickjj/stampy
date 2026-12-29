@@ -7,7 +7,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -163,18 +162,12 @@ func shouldSkip(relPath string, opts options) bool {
 // digestFile reads the input path, computes its MD5-digested path and writes
 // the digested file along with compressed copies to their output path.
 func digestFile(inRoot, outRoot *os.Root, relPath string, opts options) (string, error) {
-	f, err := inRoot.Open(relPath)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = f.Close() }()
-
-	info, err := f.Stat()
+	info, err := inRoot.Stat(relPath)
 	if err != nil {
 		return "", err
 	}
 
-	data, err := io.ReadAll(f)
+	data, err := inRoot.ReadFile(relPath)
 	if err != nil {
 		return "", err
 	}
