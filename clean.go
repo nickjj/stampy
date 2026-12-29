@@ -73,7 +73,7 @@ func clean(root *os.Root, opts options) ([]string, error) {
 	})
 
 	if walkErr != nil {
-		errs = append(errs, fmt.Errorf("scanning %q: %w", root.Name(), walkErr))
+		errs = slices.Insert(errs, 0, fmt.Errorf("scanning %q: %w", root.Name(), walkErr))
 	}
 
 	if opts.all {
