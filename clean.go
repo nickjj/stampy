@@ -164,12 +164,15 @@ func removeFile(root *os.Root, relPath string, dryRun bool) error {
 // generated files can be matched against include/exclude filters using their
 // original filenames.
 func undigestRelPath(relPath string) string {
-	dir, filename := path.Split(relPath)
+	filename := path.Base(relPath)
 
-	if loc := digestedFileRegex.FindStringIndex(filename); loc != nil {
-		_, ext := splitExt(filename)
-		filename = filename[:loc[0]] + ext
+	loc := digestedFileRegex.FindStringIndex(filename)
+	if loc == nil {
+		return relPath
 	}
 
-	return dir + filename
+	_, ext := splitExt(filename)
+	filename = filename[:loc[0]] + ext
+
+	return path.Join(path.Dir(relPath), filename)
 }
