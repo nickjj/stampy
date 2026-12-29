@@ -127,9 +127,9 @@ func runDigest(cmd command, args []string) error {
 		return fmt.Errorf("invalid --compress: %w", err)
 	}
 
-	inputPaths, err := requireArgs(fs.Args(), "input path")
-	if err != nil {
-		return err
+	inputPaths := fs.Args()
+	if len(inputPaths) == 0 {
+		return errors.New("missing required input path")
 	}
 
 	if outputPath != "" && len(inputPaths) > 1 {
@@ -189,9 +189,9 @@ func runClean(cmd command, args []string) error {
 	opts.all = all
 	opts.olderThan = olderThan
 
-	targetPaths, err := requireArgs(fs.Args(), "target path")
-	if err != nil {
-		return err
+	targetPaths := fs.Args()
+	if len(targetPaths) == 0 {
+		return errors.New("missing required target path")
 	}
 
 	return processRoots(targetPaths, "target path", "removed", opts, func(root *os.Root) ([]string, error) {
@@ -385,15 +385,6 @@ func setSubcommandUsage(fs *flag.FlagSet, cmd command) {
 func compressionUsage() string {
 	supported := strings.Join(supportedCompressorNames(), ", ")
 	return fmt.Sprintf("Compression `format` to generate (supported: %s; comma-separated or repeated)", supported)
-}
-
-// requireArgs requires at least 1 positional directory is provided.
-func requireArgs(args []string, label string) ([]string, error) {
-	if len(args) == 0 {
-		return nil, fmt.Errorf("missing required %s", label)
-	}
-
-	return args, nil
 }
 
 // supportedCompressorNames returns the list of valid compressor names.
