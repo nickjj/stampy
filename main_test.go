@@ -739,7 +739,7 @@ func TestCLI_CustomManifestAndEnvVars(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("expected exit code 1 for invalid STAMPY_DRY_RUN, got %d", code)
 	}
-	if !strings.Contains(stderr, `error: invalid STAMPY_DRY_RUN "notabool": must be a boolean`) {
+	if !strings.Contains(stderr, `error: invalid STAMPY_DRY_RUN "notabool": must be true or false`) {
 		t.Errorf("unexpected stderr:\n%s", stderr)
 	}
 
@@ -748,7 +748,7 @@ func TestCLI_CustomManifestAndEnvVars(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("expected exit code 1 for invalid STAMPY_QUIET, got %d", code)
 	}
-	if !strings.Contains(stderr, `error: invalid STAMPY_QUIET "invalid": must be a boolean`) {
+	if !strings.Contains(stderr, `error: invalid STAMPY_QUIET "invalid": must be true or false`) {
 		t.Errorf("unexpected stderr:\n%s", stderr)
 	}
 

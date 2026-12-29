@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"runtime/debug"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -114,8 +113,8 @@ func runDigest(cmd command, args []string) error {
 
 	var outputPath string
 	var compressors []string
-	fs.StringVarP(&outputPath, "output", "o", envString("STAMPY_OUTPUT", ""), "Destination `directory` of digested files (defaults to input dir)")
-	fs.StringSliceVarP(&compressors, "compress", "c", envSlice("STAMPY_COMPRESS"), compressionUsage())
+	fs.StringVarP(&outputPath, "output", "o", "", "Destination `directory` of digested files (defaults to input dir)")
+	fs.StringSliceVarP(&compressors, "compress", "c", nil, compressionUsage())
 
 	setSubcommandUsage(fs, cmd)
 
@@ -165,20 +164,12 @@ func runDigest(cmd command, args []string) error {
 func runClean(cmd command, args []string) error {
 	fs := flag.NewFlagSet(cmd.name, flag.ExitOnError)
 
-	var defaultOlderThan time.Duration
-	if raw := strings.TrimSpace(os.Getenv("STAMPY_OLDER_THAN")); raw != "" {
-		d, err := time.ParseDuration(raw)
-		if err != nil {
-			return fmt.Errorf("invalid STAMPY_OLDER_THAN %q: %w", raw, err)
-		}
-
-		defaultOlderThan = d
-	}
-
 	var all bool
 	var olderThan time.Duration
 	fs.BoolVarP(&all, "all", "a", false, "Delete all digested files (even if referenced) and the manifest")
-	fs.DurationVarP(&olderThan, "older-than", "t", defaultOlderThan, "Delete unreferenced files older than `duration` (e.g. 15m, 1h)")
+	fs.DurationVarP(&olderThan, "older-than", "t", 0, "Delete unreferenced files older than `duration` (e.g. 15m, 1h)")
+
+	setSubcommandUsage(fs, cmd)
 
 	setSubcommandUsage(fs, cmd)
 
@@ -308,25 +299,21 @@ func closeRoots(roots []*os.Root) {
 func parseOptions(fs *flag.FlagSet, args []string) (options, error) {
 	var opts options
 
-	defaultDryRun, err := envBool("STAMPY_DRY_RUN", false)
-	if err != nil {
-		return options{}, err
-	}
-
-	defaultQuiet, err := envBool("STAMPY_QUIET", false)
-	if err != nil {
-		return options{}, err
-	}
-
-	fs.StringVarP(&opts.manifest, "manifest", "m", envString("STAMPY_MANIFEST", defaultManifestFilename), "Manifest `filename` inside the output dir")
-	fs.StringSliceVarP(&opts.include, "include", "i", envSlice("STAMPY_INCLUDE"), "Glob `pattern` to include (comma-separated or repeated)")
-	fs.StringSliceVarP(&opts.exclude, "exclude", "e", envSlice("STAMPY_EXCLUDE"), "Glob `pattern` to ignore (comma-separated or repeated)")
-	fs.BoolVarP(&opts.dryRun, "dry-run", "d", defaultDryRun, "Preview changes without modifying any files")
-	fs.BoolVarP(&opts.quiet, "quiet", "q", defaultQuiet, "Suppress non-error output")
+	fs.StringVarP(&opts.manifest, "manifest", "m", defaultManifestFilename, "Manifest `filename` inside the output dir")
+	fs.StringSliceVarP(&opts.include, "include", "i", nil, "Glob `pattern` to include (comma-separated or repeated)")
+	fs.StringSliceVarP(&opts.exclude, "exclude", "e", nil, "Glob `pattern` to ignore (comma-separated or repeated)")
+	fs.BoolVarP(&opts.dryRun, "dry-run", "d", false, "Preview changes without modifying any files")
+	fs.BoolVarP(&opts.quiet, "quiet", "q", false, "Suppress non-error output")
 
 	if err := fs.Parse(args); err != nil {
 		return options{}, err
 	}
+
+	if err := applyEnv(fs); err != nil {
+		return options{}, err
+	}
+
+	var err error
 
 	if opts.manifest, err = normalizeManifest(opts.manifest); err != nil {
 		return options{}, fmt.Errorf("invalid --manifest: %w", err)
@@ -343,41 +330,42 @@ func parseOptions(fs *flag.FlagSet, args []string) (options, error) {
 	return opts, nil
 }
 
-// envString returns the trimmed value for key or fallback if unset.
-func envString(key, fallback string) string {
-	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
-		return value
-	}
+// applyEnv sets any flag not explicitly provided on the CLI from a matching
+// STAMPY_<FLAG_NAME> environment variable.
+func applyEnv(fs *flag.FlagSet) error {
+	var errs []error
 
-	return fallback
-}
+	// Loop through all flags.
+	fs.VisitAll(func(f *flag.Flag) {
+		// Make sure flags always beat environment variabls and skip --all since
+		// it has no matching environment variable.
+		if f.Changed || f.Name == "all" {
+			return
+		}
 
-// envSlice splits a comma-separated value into a string slice or returns nil
-// if unset or empty.
-func envSlice(key string) []string {
-	value := strings.TrimSpace(os.Getenv(key))
+		envVar := "STAMPY_" + strings.ToUpper(strings.ReplaceAll(f.Name, "-", "_"))
+		val := strings.TrimSpace(os.Getenv(envVar))
 
-	if value == "" {
-		return nil
-	}
+		// Use the flag's default if the env var is empty.
+		if val == "" {
+			return
+		}
 
-	return strings.Split(value, ",")
-}
+		// pflag will parse values into their Go type when fs.Set is run.
+		if err := fs.Set(f.Name, val); err != nil {
 
-// envBool parses a value into a boolean, returning fallback if unset or empty.
-func envBool(key string, fallback bool) (bool, error) {
-	value := strings.TrimSpace(os.Getenv(key))
+			// Strip pflag's flag-specific prefix (e.g. `invalid argument "x" for
+			// "--dry-run" flag: `) so the error points directly to the env var.
+			msg := err.Error()
+			if _, after, ok := strings.Cut(msg, ": "); ok {
+				msg = after
+			}
 
-	if value == "" {
-		return fallback, nil
-	}
+			errs = append(errs, fmt.Errorf("invalid %s %q: %s", envVar, val, msg))
+		}
+	})
 
-	parsed, err := strconv.ParseBool(value)
-	if err != nil {
-		return false, fmt.Errorf("invalid %s %q: must be a boolean", key, value)
-	}
-
-	return parsed, nil
+	return errors.Join(errs...)
 }
 
 // setSubcommandUsage configures help output with usage, options and examples.
