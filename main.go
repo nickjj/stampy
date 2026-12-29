@@ -137,13 +137,6 @@ func runDigest(cmd command, args []string) error {
 		return errors.New("--output cannot be used with multiple input paths")
 	}
 
-	// Multiple input paths are supported.
-	inRoots, err := openRoots(inputPaths, "input path")
-	if err != nil {
-		return err
-	}
-	defer closeRoots(inRoots)
-
 	// Only 1 output path is supported.
 	var outRoot *os.Root
 
@@ -157,38 +150,15 @@ func runDigest(cmd command, args []string) error {
 		defer func() { _ = outRoot.Close() }()
 	}
 
-	var digested []string
-	var errs []error
-
-	for _, inRoot := range inRoots {
+	return processRoots(inputPaths, "input path", "created", opts, func(inRoot *os.Root) ([]string, error) {
 		targetRoot := inRoot
 
 		if outRoot != nil {
 			targetRoot = outRoot
 		}
 
-		paths, err := digest(inRoot, targetRoot, opts)
-		digested = append(digested, paths...)
-		if err != nil {
-			errs = append(errs, err)
-		}
-	}
-
-	if err := errors.Join(errs...); err != nil {
-		return err
-	}
-
-	if !opts.quiet {
-		for _, p := range digested {
-			fmt.Println(p)
-		}
-
-		if opts.dryRun {
-			fmt.Printf("\nDry run: %d files would be created (no files were modified).\n", len(digested))
-		}
-	}
-
-	return nil
+		return digest(inRoot, targetRoot, opts)
+	})
 }
 
 // runClean parses options and cleans files.
@@ -233,18 +203,34 @@ func runClean(cmd command, args []string) error {
 		return err
 	}
 
-	roots, err := openRoots(targetPaths, "target path")
+	return processRoots(targetPaths, "target path", "removed", opts, func(root *os.Root) ([]string, error) {
+		return clean(root, opts)
+	})
+}
+
+// processRoots opens each directory path in a scoped *os.Root and runs fn on
+// each root. It prints affected paths and dry-run totals unless opts.quiet is
+// enabled.
+func processRoots(
+	dirs []string,
+	label string,
+	dryRunVerb string,
+	opts options,
+	fn func(root *os.Root) ([]string, error),
+) error {
+	roots, err := openRoots(dirs, label)
 	if err != nil {
 		return err
 	}
 	defer closeRoots(roots)
 
-	var removed []string
+	var files []string
 	var errs []error
 
 	for _, root := range roots {
-		paths, err := clean(root, opts)
-		removed = append(removed, paths...)
+		rootFiles, err := fn(root)
+		files = append(files, rootFiles...)
+
 		if err != nil {
 			errs = append(errs, err)
 		}
@@ -254,14 +240,16 @@ func runClean(cmd command, args []string) error {
 		return err
 	}
 
-	if !opts.quiet {
-		for _, p := range removed {
-			fmt.Println(p)
-		}
+	if opts.quiet {
+		return nil
+	}
 
-		if opts.dryRun {
-			fmt.Printf("\nDry run: %d files would be removed (no files were modified).\n", len(removed))
-		}
+	for _, f := range files {
+		fmt.Println(f)
+	}
+
+	if opts.dryRun {
+		fmt.Printf("\nDry run: %d files would be %s (no files were modified).\n", len(files), dryRunVerb)
 	}
 
 	return nil
