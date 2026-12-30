@@ -1,4 +1,4 @@
-// Command stampy digests and compresses files.
+// Stampy digests and compresses files then writes a manifest to track them.
 package main
 
 import (
