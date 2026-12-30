@@ -171,8 +171,6 @@ func runClean(cmd command, args []string) error {
 
 	setSubcommandUsage(fs, cmd)
 
-	setSubcommandUsage(fs, cmd)
-
 	opts, err := parseOptions(fs, args)
 	if err != nil {
 		return err
