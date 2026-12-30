@@ -1,4 +1,5 @@
 // Stampy digests and compresses files then writes a manifest to track them.
+// It is a standalone CLI tool that works with any language or web framework.
 package main
 
 import (
