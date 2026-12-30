@@ -4,7 +4,7 @@
 
 These examples demonstrate how to integrate Stampy with different tech stacks.
 For Stampy CLI usage and configuration examples please check out the [main
-README](../README.md).
+README](../).
 
 All examples are fully working web servers that tie together everything. You
 can copy / paste what you need from any of the examples in this directory.
