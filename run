@@ -164,54 +164,15 @@ quality() {
   format
 }
 
-test() {
-  # Run test suite, supports -race, -shuffle or anything go test supports.
-  _go test -count=1 "${@}" ./...
+deps:outdated() {
+  # List installed Go modules that are outdated
+  _go list -u -m -f "{{if and (not .Indirect) .Update}}{{.}}{{end}}" all
 }
 
-test:cover() {
-  # Get test coverage and print missing line numbers, optionally pass --html.
-  local html="0"
-  local count="${#}"
-
-  while [ "${count}" -gt 0 ]; do
-    if [ "${1}" == "--html" ]; then
-      html="1"
-    else
-      set -- "${@}" "${1}"
-    fi
-
-    shift
-    ((count--))
-  done
-
-  local cov_file
-  cov_file="$(mktemp -p . .coverage.XXXXXX)"
-  trap 'rm -f "${cov_file}"' RETURN
-
-  test -coverprofile="${cov_file}" "${@}"
-  _go tool cover -func="${cov_file}"
-
-  if [ "${html}" == "1" ]; then
-    _go tool cover -html="${cov_file}" -o coverage.html
-    printf "\nHTML coverage report written to: coverage.html\n"
-    return
-  fi
-
-  # Group uncovered statement blocks (ending in " 0") from Go's coverprofile
-  # by filename and format them as compact line ranges (e.g., 22-23, 60).
-  printf "\nMissing coverage:\n"
-  awk -F'[:., ]+' '/ 0$/ {
-    sub(".*/", "")
-    if ($7 > 0) {
-      f = $1 "." $2
-      r = ($3 == $5 ? $3 : $3 "-" $5)
-      lines[f] = (lines[f] ? lines[f] ", " : "") r
-    }
-  }
-  END {
-    for (f in lines) printf "  %-12s %s\n", f ":", lines[f]
-  }' "${cov_file}" | sort
+deps:upgrade() {
+  # Upgrade Go module dependencies to their latest minor / patch versions
+  _go get -u ./...
+  _go mod tidy
 }
 
 build() {
@@ -283,15 +244,229 @@ release() {
   git-release --skip-sources "${@}"
 }
 
-deps:outdated() {
-  # List installed Go modules that are outdated
-  _go list -u -m -f "{{if and (not .Indirect) .Update}}{{.}}{{end}}" all
+test() {
+  # Run test suite, supports -race, -shuffle or anything go test supports.
+  _go test -count=1 "${@}" ./...
 }
 
-deps:upgrade() {
-  # Upgrade Go module dependencies to their latest minor / patch versions
-  _go get -u ./...
-  _go mod tidy
+test:cover() {
+  # Get test coverage and print missing line numbers, optionally pass --html.
+  local html="0"
+  local count="${#}"
+
+  while [ "${count}" -gt 0 ]; do
+    if [ "${1}" == "--html" ]; then
+      html="1"
+    else
+      set -- "${@}" "${1}"
+    fi
+
+    shift
+    ((count--))
+  done
+
+  local cov_file
+  cov_file="$(mktemp -p . .coverage.XXXXXX)"
+  trap 'rm -f "${cov_file}"' RETURN
+
+  test -coverprofile="${cov_file}" "${@}"
+  _go tool cover -func="${cov_file}"
+
+  if [ "${html}" == "1" ]; then
+    _go tool cover -html="${cov_file}" -o coverage.html
+    printf "\nHTML coverage report written to: coverage.html\n"
+    return
+  fi
+
+  # Group uncovered statement blocks (ending in " 0") from Go's coverprofile
+  # by filename and format them as compact line ranges (e.g., 22-23, 60).
+  printf "\nMissing coverage:\n"
+  awk -F'[:., ]+' '/ 0$/ {
+    sub(".*/", "")
+    if ($7 > 0) {
+      f = $1 "." $2
+      r = ($3 == $5 ? $3 : $3 "-" $5)
+      lines[f] = (lines[f] ? lines[f] ", " : "") r
+    }
+  }
+  END {
+    for (f in lines) printf "  %-12s %s\n", f ":", lines[f]
+  }' "${cov_file}" | sort
+}
+
+test:example() {
+  local file=""
+  file="$(basename "${1:-}")"
+
+  local timeout="${TIMEOUT:-60}"
+  local dir="${PWD}/examples"
+  local image=""
+  local server_cmd=""
+
+  if [ -z "${file}" ]; then
+    printf "Usage: ./run test:example <file>\n\nAvailable examples:\n\n"
+
+    local f=""
+    local name=""
+    for f in "${dir}"/*; do
+      name="$(basename "${f}")"
+
+      case "${name}" in
+      README.md | public) continue ;;
+      esac
+
+      echo "  ${name}"
+    done
+
+    exit 1
+  fi
+
+  # Docker images and packages aren't version pinned on purpose here. We want
+  # to use the latest versions to ensure the examples are always kept up to date.
+  case "${file}" in
+  go.go)
+    image="golang:1-trixie"
+    server_cmd="go run -v ${file}"
+    ;;
+  rust.rs)
+    image="rust:1-slim-trixie"
+    server_cmd="cargo init --name stampy && "
+    server_cmd+="cp ${file} src/main.rs && "
+    server_cmd+="cargo add axum minijinja serde_json tokio --features tokio/full && "
+    server_cmd+="cargo add tower-http --features tower-http/fs && "
+    server_cmd+="cargo run"
+    ;;
+  python.py)
+    image="python:3-slim-trixie"
+    server_cmd="pip install --root-user-action=ignore flask && "
+    server_cmd+="flask --app ${file%.*} run --host 0.0.0.0 --port 8000"
+    ;;
+  ruby.rb)
+    image="ruby:4-slim-trixie"
+    server_cmd="gem install --no-document roda tilt rackup webrick && ruby ${file}"
+    ;;
+  node.js)
+    image="node:lts-slim"
+    server_cmd="npm install --no-save express && node ${file}"
+    ;;
+  php.php)
+    image="php:8-cli-trixie"
+    server_cmd="apt-get update -qq && apt-get install --yes --no-install-recommends unzip >/dev/null && "
+    server_cmd+="curl -sS https://getcomposer.org/installer | php && "
+    server_cmd+="php composer.phar require --no-interaction slim/slim slim/psr7 slim/twig-view && "
+    server_cmd+="php --server 0.0.0.0:8000 ${file}"
+    ;;
+  *)
+    echo "Unknown example: ${file}" >&2
+    exit 1
+    ;;
+  esac
+
+  cat <<-EOF
+	-----------------------------------------------------------------------------
+	Running: ${file} (${image})
+	-----------------------------------------------------------------------------
+
+	=> ${server_cmd}
+	EOF
+
+  # Run curl inside the container rather than from the host so all examples can
+  # run in parallel on port 8000 without host port conflicts or container cleanup.
+  local inner_cmd=""
+  read -r -d "" inner_cmd <<-'EOF' || true
+    set -o errexit
+
+    printf '\nWaiting for server'
+
+    command -v curl >/dev/null || (apt-get update -qq && apt-get install --yes --no-install-recommends curl >/dev/null)
+    (sh -c "${SERVER_CMD}") >/tmp/server.log 2>&1 &
+
+    retries=0
+
+    until curl --silent --fail http://localhost:8000/ >/dev/null; do
+      if [ "${retries}" -ge "${TIMEOUT}" ]; then
+        printf '\n\nTimed out waiting for server after %ss:\n\n' "${TIMEOUT}" >&2
+        cat /tmp/server.log >&2
+        exit 1
+      fi
+
+      printf '.'
+      retries=$((retries + 1))
+      sleep 1
+    done
+
+    printf '\n'
+    for url in http://localhost:8000/ http://localhost:8000/css/app-aa676972bbd2b68e94ef8e91e81d20be.css; do
+      response=$(curl --silent --show-error --fail --include "${url}")
+      printf '\n=> curl %s\n\n%s\n' "${url}" "${response}"
+    done
+EOF
+
+  docker container run --rm \
+    -e "DEBIAN_FRONTEND=noninteractive" \
+    -e "SERVER_CMD=${server_cmd}" \
+    -e "TIMEOUT=${timeout}" \
+    -v "${dir}/public:/app/public:ro" \
+    -v "${dir}/${file}:/app/${file}:ro" \
+    -w /app \
+    "${image}" sh -c "${inner_cmd}"
+}
+
+test:example:all() {
+  local dir="${PWD}/examples"
+  local tmp_dir=""
+  tmp_dir="$(mktemp -d)"
+
+  local lock="${tmp_dir}/print.lock"
+  local pids=()
+  local files=()
+  local outputs=()
+  local file=""
+  local name=""
+  local out=""
+
+  for file in "${dir}"/*; do
+    name="$(basename "${file}")"
+
+    case "${name}" in
+    README.md | public) continue ;;
+    esac
+
+    out="${tmp_dir}/${name}.log"
+    files+=("${name}")
+    outputs+=("${out}")
+
+    # Run each example in parallel while buffering its full output to a temp
+    # file and using flock to safely stream PASS / FAIL status lines in real time.
+    (
+      if test:example "${name}" >"${out}" 2>&1; then
+        flock "${lock}" printf "  [PASS] %s\n" "${name}"
+      else
+        flock "${lock}" printf "  [FAIL] %s\n" "${name}"
+        exit 1
+      fi
+    ) &
+    pids+=("${!}")
+  done
+
+  printf "Running %d examples in parallel (%s)...\n\n" "${#files[@]}" "${files[*]}"
+
+  local status="0"
+  local pid=""
+
+  for pid in "${pids[@]}"; do
+    wait "${pid}" || status="1"
+  done
+
+  local i
+  for i in "${!outputs[@]}"; do
+    printf "\n"
+    cat "${outputs[${i}]}"
+  done
+
+  rm -rf "${tmp_dir}"
+
+  return "${status}"
 }
 
 clean() {

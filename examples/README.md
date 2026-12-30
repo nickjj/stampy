@@ -58,3 +58,16 @@ adjacent to the main application. If your app is in its own subdirectory
 [docker-flask-example](https://github.com/nickjj/docker-flask-example) and
 [docker-node-example](https://github.com/nickjj/docker-node-example) starter
 apps.
+
+## Running Them
+
+It's not necessary to run them, but tests exists to confirm each example is in
+working order.
+
+If you clone this repo you can run any of them through Docker with `./run
+test:example python.py` (replace `python.py` with the one you want to run). It
+starts up the app, runs a few curl commands to show you the rendered template
+and confirms the template helper looked up a digested asset correctly.
+
+You can also run `./run test:example:all` to run all of them in parallel. This
+runs in a weekly CI schedule to help ensure things are always working.

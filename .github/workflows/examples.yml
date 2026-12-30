@@ -1,0 +1,22 @@
+---
+name: "Examples"
+
+on:
+  schedule:
+    - cron: "0 10 * * 1"
+  workflow_dispatch: {}
+
+jobs:
+  test-examples:
+    runs-on: "ubuntu-24.04"
+    timeout-minutes: 15
+
+    env:
+      TIMEOUT: 180
+
+    steps:
+      - uses: "actions/checkout@v7"
+
+      - name: "Test backend integration examples"
+        run: |
+          ./run test:example:all
