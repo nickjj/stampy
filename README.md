@@ -12,7 +12,7 @@ with any build tool by leaving bundling to them while Stampy handles digest
 fingerprinting and compression as a final step in your asset pipeline.
 
 *Stampy is a self-contained ~3 MB Go binary, run it directly or copy it into
-your Dockerfile (`COPY --from=nickjj/stampy:v0.1.1 [...] `) to start using it
+your Dockerfile (`COPY --from=nickjj/stampy:v0.2.0 [...] `) to start using it
 as part of your build process. Installation methods are covered below.*
 
 ## 🧬 When to Use Stampy?
@@ -86,7 +86,7 @@ If your application is running in Docker you can add this line to your
 assets:
 
 ```dockerfile
-COPY --from=nickjj/stampy:v0.1.1 /usr/local/bin/stampy /usr/local/bin/stampy
+COPY --from=nickjj/stampy:v0.2.0 /usr/local/bin/stampy /usr/local/bin/stampy
 ```
 
 We'll go over how to use this in more detail later on.
@@ -101,11 +101,11 @@ you deploy your code. Download the binary for your OS and CPU architecture from
 
 ```sh
 # Linux (amd64 and arm64)
-curl -fsSL "https://github.com/nickjj/stampy/releases/download/v0.1.1/stampy-linux-$(uname -m)" \
+curl -fsSL "https://github.com/nickjj/stampy/releases/download/v0.2.0/stampy-linux-$(uname -m)" \
   -o stampy
 
 # macOS (Apple Silicon and Intel)
-curl -fsSL "https://github.com/nickjj/stampy/releases/download/v0.1.1/stampy-darwin-$(uname -m)" \
+curl -fsSL "https://github.com/nickjj/stampy/releases/download/v0.2.0/stampy-darwin-$(uname -m)" \
   -o stampy
 ```
 
@@ -355,7 +355,7 @@ COPY assets/package.json assets/*yarn* ./
 RUN yarn install
 
 # This installs stampy so you can run it in this build stage.
-COPY --from=nickjj/stampy:v0.1.1 /usr/local/bin/stampy /usr/local/bin/stampy
+COPY --from=nickjj/stampy:v0.2.0 /usr/local/bin/stampy /usr/local/bin/stampy
 
 COPY . ..
 
@@ -813,7 +813,7 @@ the container. Here's an example:
 
 ```sh
 docker container run --rm -v "/srv/example/public:/public" \
-  nickjj/stampy:v0.1.1 clean --exclude "uploads/" /public
+  nickjj/stampy:v0.2.0 clean --exclude "uploads/" /public
 ```
 
 Use `--dry-run` when testing and when you're ready you can put it into a daily
@@ -824,7 +824,7 @@ cron job or systemd timer:
 0 7 * * * deploy /usr/local/bin/stampy clean --quiet --exclude "uploads/" /srv/example/public
 
 # /etc/cron.d/clean-old-assets (Docker)
-0 7 * * * deploy /usr/bin/docker container run --rm -v "/srv/example/public:/public" nickjj/stampy:v0.1.1 clean --quiet --exclude "uploads/" /public
+0 7 * * * deploy /usr/bin/docker container run --rm -v "/srv/example/public:/public" nickjj/stampy:v0.2.0 clean --quiet --exclude "uploads/" /public
 ```
 
 ## 🚀 Learn More About Deploying Web Apps

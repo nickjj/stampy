@@ -7,6 +7,8 @@ Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [v0.2.0] - 2026-12-31
+
 ### Added
 
 - `clean --keep` (`STAMPY_KEEP`) option to keep N copies of inactive (old) digests
@@ -31,6 +33,7 @@ Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - Everything!
 
-[Unreleased]: https://github.com/nickjj/stampy/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/nickjj/stampy/compare/v0.2.0...HEAD
+[v0.2.0]: https://github.com/nickjj/stampy/compare/v0.1.1...v0.2.0
 [v0.1.1]: https://github.com/nickjj/stampy/compare/v0.1.0...v0.1.1
 [v0.1.0]: https://github.com/nickjj/stampy/releases/tag/v0.1.0
