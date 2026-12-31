@@ -234,7 +234,7 @@ Examples:
   # race conditions or timing issues related to deploying and cleaning.
   stampy clean ./public
 
-  # Only retain assets newer than 15 minutes instead of the 1 hour default.
+  # Only retain files newer than 15 minutes instead of the 1 hour default.
   stampy clean ./public --older-than 15m
 
   # Delete all inactive digested files immediately without keeping old versions.
