@@ -484,13 +484,13 @@ func TestCLI_DigestAndCleanInPlace(t *testing.T) {
 
 	assertManifestKeys(t, readManifest(t, dir), wantKeys)
 
-	// Clean --all should remove all digested files / .manifest.json while leaving originals.
+	// Clean --all should delete all digested files / .manifest.json while leaving originals.
 	mustRunCLI(t, "clean", "--all", dir)
 
 	assertFiles(t, dir, slices.Concat(gitFiles, wantKeys))
 }
 
-func TestCLI_CleanUnreferencedAndOlderThan(t *testing.T) {
+func TestCLI_CleanInactiveAndOlderThan(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -544,7 +544,7 @@ func TestCLI_CleanUnreferencedAndOlderThan(t *testing.T) {
 		staleJS + ".gz",
 	})
 
-	// Clean without --older-than deletes the remaining unreferenced files
+	// Clean without --older-than deletes the remaining inactive files
 	// (staleJS + .gz) while keeping active files, originals (+ .gz) and the manifest.
 	mustRunCLI(t, "clean", dir)
 
@@ -608,6 +608,125 @@ func TestCLI_CleanUnreferencedAndOlderThan(t *testing.T) {
 			assertFiles(t, d, slices.Sorted(maps.Keys(tt.files)))
 		})
 	}
+}
+
+func TestCLI_CleanRetention(t *testing.T) {
+	t.Parallel()
+
+	deploy := func(t *testing.T, dir, rel, content string) string {
+		t.Helper()
+		seedFiles(t, dir, map[string]string{rel: content})
+		mustRunCLI(t, "digest", "--compress", "gzip", dir)
+		return readManifest(t, dir)[rel]
+	}
+
+	setAge := func(t *testing.T, dir, rel string, age time.Duration) {
+		t.Helper()
+		ts := time.Now().Add(-age)
+		for _, target := range []string{rel, rel + ".gz"} {
+			full := filepath.Join(dir, filepath.FromSlash(target))
+			if err := os.Chtimes(full, ts, ts); err != nil {
+				t.Fatalf("chtimes %s: %v", full, err)
+			}
+		}
+	}
+
+	t.Run("stale_inactive_version", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		v1 := deploy(t, dir, "css/app.css", "body{color:red}")
+		setAge(t, dir, v1, 14*24*time.Hour)
+
+		v2 := deploy(t, dir, "css/app.css", "body{color:green}")
+		setAge(t, dir, v2, 7*24*time.Hour)
+
+		// Active deploy replaces v2 just before clean runs
+		v3 := deploy(t, dir, "css/app.css", "body{color:blue}")
+
+		mustRunCLI(t, "clean", "--keep", "1", "--older-than", "15m", dir)
+
+		assertFiles(t, dir, []string{
+			defaultManifestFilename,
+			"css/app.css",
+			"css/app.css.gz",
+			v3,
+			v3 + ".gz",
+			v2,
+			v2 + ".gz",
+		})
+	})
+
+	t.Run("burst_deploys", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		v1 := deploy(t, dir, "css/app.css", "body{color:red}")
+		setAge(t, dir, v1, 2*time.Hour)
+
+		// Three rapid deploys within the 15m window
+		v2 := deploy(t, dir, "css/app.css", "body{color:green}")
+		v3 := deploy(t, dir, "css/app.css", "body{color:blue}")
+		v4 := deploy(t, dir, "css/app.css", "body{color:black}")
+
+		mustRunCLI(t, "clean", "--keep", "1", "--older-than", "15m", dir)
+
+		// v4 is active, v3 is kept by --keep 1, v2 is kept by --older-than 15m
+		assertFiles(t, dir, []string{
+			defaultManifestFilename,
+			"css/app.css",
+			"css/app.css.gz",
+			v4,
+			v4 + ".gz",
+			v3,
+			v3 + ".gz",
+			v2,
+			v2 + ".gz",
+		})
+	})
+
+	t.Run("per_file_keep_and_unchanged_active_asset", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		logo := deploy(t, dir, "img/logo.png", "png-data")
+		setAge(t, dir, logo, 14*24*time.Hour)
+
+		cssV1 := deploy(t, dir, "css/app.css", "body{color:red}")
+		setAge(t, dir, cssV1, 14*24*time.Hour)
+		cssV2 := deploy(t, dir, "css/app.css", "body{color:green}")
+		setAge(t, dir, cssV2, 7*24*time.Hour)
+		cssV3 := deploy(t, dir, "css/app.css", "body{color:blue}")
+
+		jsV1 := deploy(t, dir, "js/app.js", "console.log(1)")
+		setAge(t, dir, jsV1, 14*24*time.Hour)
+		jsV2 := deploy(t, dir, "js/app.js", "console.log(2)")
+		setAge(t, dir, jsV2, 7*24*time.Hour)
+		jsV3 := deploy(t, dir, "js/app.js", "console.log(3)")
+
+		// Standalone --keep 1 (without --older-than) keeps 1 inactive version per file
+		mustRunCLI(t, "clean", "--keep", "1", dir)
+
+		assertFiles(t, dir, []string{
+			defaultManifestFilename,
+			"img/logo.png",
+			"img/logo.png.gz",
+			logo,
+			logo + ".gz",
+			"css/app.css",
+			"css/app.css.gz",
+			cssV3,
+			cssV3 + ".gz",
+			cssV2,
+			cssV2 + ".gz",
+			"js/app.js",
+			"js/app.js.gz",
+			jsV3,
+			jsV3 + ".gz",
+			jsV2,
+			jsV2 + ".gz",
+		})
+	})
 }
 
 func TestCLI_DigestCustomOutputAndGzip(t *testing.T) {
@@ -675,7 +794,7 @@ func TestCLI_DigestCustomOutputAndGzip(t *testing.T) {
 		t.Errorf("decompressed = %q, want %q", decompressed, cssBody)
 	}
 
-	// Clean --all removes digested, .gz and manifest files while leaving the
+	// Clean --all deletes digested, .gz and manifest files while leaving the
 	// copied original source file intact.
 	mustRunCLI(t, "clean", "--all", outDir)
 
@@ -786,7 +905,41 @@ func TestCLI_CustomManifestAndEnvVars(t *testing.T) {
 		t.Errorf("unexpected stderr:\n%s", stderr)
 	}
 
-	// Valid STAMPY_OLDER_THAN keeps unreferenced files newer than the duration.
+	// Valid STAMPY_KEEP keeps the requested number of inactive versions.
+	keepDir := t.TempDir()
+	seedFiles(t, keepDir, map[string]string{"app.css": "body{color:red}"})
+	mustRunCLI(t, "digest", keepDir)
+	v1CSS := readManifest(t, keepDir)["app.css"]
+	v1Time := time.Now().Add(-2 * time.Minute)
+	if err := os.Chtimes(filepath.Join(keepDir, filepath.FromSlash(v1CSS)), v1Time, v1Time); err != nil {
+		t.Fatalf("chtimes %s: %v", v1CSS, err)
+	}
+
+	seedFiles(t, keepDir, map[string]string{"app.css": "body{color:green}"})
+	mustRunCLI(t, "digest", keepDir)
+	v2CSS := readManifest(t, keepDir)["app.css"]
+	v2Time := time.Now().Add(-1 * time.Minute)
+	if err := os.Chtimes(filepath.Join(keepDir, filepath.FromSlash(v2CSS)), v2Time, v2Time); err != nil {
+		t.Fatalf("chtimes %s: %v", v2CSS, err)
+	}
+
+	seedFiles(t, keepDir, map[string]string{"app.css": "body{color:blue}"})
+	mustRunCLI(t, "digest", keepDir)
+	v3CSS := readManifest(t, keepDir)["app.css"]
+
+	mustRunCLIWithEnv(t, map[string]string{"STAMPY_KEEP": "1"}, "clean", keepDir)
+	assertFiles(t, keepDir, []string{defaultManifestFilename, "app.css", v3CSS, v2CSS})
+
+	// Invalid integer env var fails with a clear error.
+	_, stderr, code = runCLIWithEnv(t, map[string]string{"STAMPY_KEEP": "notanint"}, "clean", outDir)
+	if code != 1 {
+		t.Fatalf("expected exit code 1 for invalid STAMPY_KEEP, got %d", code)
+	}
+	if !strings.Contains(stderr, `error: invalid STAMPY_KEEP "notanint":`) {
+		t.Errorf("unexpected stderr:\n%s", stderr)
+	}
+
+	// Valid STAMPY_OLDER_THAN keeps inactive files newer than the duration.
 	olderDir := t.TempDir()
 	seedFiles(t, olderDir, map[string]string{"app.css": "body{color:red}"})
 	mustRunCLI(t, "digest", olderDir)
@@ -1016,7 +1169,7 @@ func TestCLI_DryRun(t *testing.T) {
 		"app-",
 		".css.gz",
 		defaultManifestFilename,
-		"Dry run: 4 files would be removed (no files were modified).",
+		"Dry run: 4 files would be deleted (no files were modified).",
 	})
 	assertFiles(t, dir, beforeClean)
 }
@@ -1144,6 +1297,16 @@ func TestCLI_ValidationErrors(t *testing.T) {
 			name:    "digest --output with multiple input paths",
 			args:    []string{"digest", dirA, dirB, "--output", outDir},
 			wantErr: []string{"error: --output cannot be used with multiple input paths"},
+		},
+		{
+			name:    "clean negative --keep",
+			args:    []string{"clean", "--keep", "-1", dirA},
+			wantErr: []string{"error: invalid --keep -1: cannot be negative"},
+		},
+		{
+			name:    "clean --keep with --all",
+			args:    []string{"clean", "--all", "--keep", "1", dirA},
+			wantErr: []string{"error: --keep cannot be used with --all"},
 		},
 		{
 			name:    "clean negative --older-than",

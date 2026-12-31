@@ -61,7 +61,7 @@ fully decoupled from your app.
 - **Compression (`--compress gzip`):** Writes maximum-compression `.gz` copies alongside original files so web servers can serve pre-compressed files without wasting CPU cycles at runtime to compress them
 - **Filtering (`--include` / `--exclude`):** Supports recursive glob patterns in an intuitive way that's similar to modern CLI tools such as `rg`, `fd` and others
 - **12-factor config:** Every configuration flag can optionally fall back to `STAMPY_*` environment variables
-- **Safe cleanup (`stampy clean`):** Removes generated files while leaving source files intact
+- **Safe cleanup (`stampy clean`):** Deletes generated files while leaving source files intact
 - **Dry run:** Enables quickly previewing what will happen when digesting and cleaning
 - **Concurrent & self-contained:** Single ~3 MB static binary across major OSes and architectures
 - 🫆 **Written by a human:** 98.6% of this code was hand written, occasionally an LLM was used to help solve language level / logic questions in the same way you'd use a search engine to help find answers
@@ -149,7 +149,7 @@ Usage: stampy <command> <dirs...> [options]
 
 Commands:
   digest   Generate digested files and manifest
-  clean    Delete unreferenced digested files
+  clean    Delete inactive digested files
   version  Print version information
 
 Run 'stampy <command> --help' for command-specific options and examples.
@@ -209,18 +209,19 @@ stampy clean --help
 ```
 
 ```sh
-Delete unreferenced digested files.
+Delete inactive digested files.
 
 Usage:
   stampy clean <dirs...> [options]
 
 Options:
-  -a, --all[=true|false]       Delete all digested files (even if referenced) and the manifest
+  -a, --all[=true|false]       Delete all digested and compressed files (including the manifest)
   -d, --dry-run[=true|false]   Preview changes without modifying any files
   -e, --exclude pattern        Glob pattern to ignore (comma-separated or repeated)
   -i, --include pattern        Glob pattern to include (comma-separated or repeated)
+  -k, --keep int               Number of inactive (old) versions to keep
   -m, --manifest filename      Manifest filename inside the output dir (default ".manifest.json")
-  -t, --older-than duration    Delete unreferenced files older than duration (e.g. 15m, 1h)
+  -t, --older-than duration    Delete inactive versions older than duration (e.g. 15m, 1h)
   -q, --quiet[=true|false]     Suppress non-error output
 
 Examples:
@@ -233,11 +234,14 @@ Examples:
   # all supported compressed files and the manifest file itself.
   stampy clean ./public --all
 
-  # Only delete unreferenced / stale files that are older than 15 minutes. This
-  # is a grace period to avoid race conditions between deploying and cleaning.
-  #
-  # It's something you can safely run in a daily cron job to clean up old files.
-  stampy clean ./public --older-than 15m
+  # Keep 2 inactive (old) versions in addition to the version in the manifest.
+  # This prevents 404s for pages still referencing assets from recent deploys.
+  stampy clean ./public --keep 2
+
+  # The same as above but avoid deleting files modified in the last 15 minutes.
+  # Combining both protects against infrequent deploys as well as rapidly deploying
+  # new versions. This is handy if you run this in a daily cron job to clean files.
+  stampy clean ./public --keep 2 --older-than 15m
 
   # Clean multiple directories at once and suppress non-error output.
   stampy clean ./public ./admin/public --quiet
@@ -248,7 +252,7 @@ Examples:
   # Clean a directory that used a custom manifest filename.
   stampy clean ./public --manifest cache_manifest.json
 
-  # Preview what files would be removed without deleting anything.
+  # Preview what files would be deleted without deleting anything.
   stampy clean ./public --dry-run
 ```
 
@@ -258,25 +262,25 @@ Examples:
 > to `--exclude` user uploads or other unmanaged files if you have digested them
 > in the same way as Stampy!
 
-
 By default `clean` walks each target directory recursively (respecting
 `--include` and `--exclude` against each file's original undigested path) and
 deletes files matching:
 
 - **Digested files** matching any filename ending in `-<32-hex-chars>.<ext>`
-where `.<ext>` is optional and is NOT referenced in the manifest (these are
-classified as unreferenced)
+  where `.<ext>` is optional and is NOT in the manifest (these are considered
+  inactive)
 - **Compressed files** matching any supported compressor extension such as
-  `.gz` whose underlying file is an unreferenced digested file
+  `.gz` whose underlying file is an inactive digested file
 
-Passing `--all` changes the above behavior by also deleting referenced digested
-files, all supported compressed files and the manifest file itself. Avoid
-using `--all` on a live server since deleting referenced (active) assets will
-cause 404s to visitors.
+Passing `--all` changes the above behavior by also deleting digested files in
+your manifest (active), all supported compressed files and the manifest file
+itself. Avoid using `--all` on a live server since deleting active assets
+will cause 404s to visitors.
 
-If you store user uploads or other unmanaged files inside your output / target
-directory that could match those rules, exclude them with `--exclude` and use
-`--dry-run` first to preview what will be deleted.
+Also, as shown in the examples above, you can use `--keep` and `--older-than`
+by themselves or together to help protect against deployment-related timing
+issues when running `clean` on your server. See [this FAQ
+item](#how-do-you-safely-clean-up-old-digested-files) for more details.
 
 ### Filters (`--exclude` and `--include`)
 
@@ -318,6 +322,7 @@ win:
 | `-i, --include` | `STAMPY_INCLUDE` |
 | `-e, --exclude` | `STAMPY_EXCLUDE` |
 | `-c, --compress` | `STAMPY_COMPRESS` |
+| `-k, --keep` | `STAMPY_KEEP` |
 | `-t, --older-than` | `STAMPY_OLDER_THAN` |
 | `-d, --dry-run` | `STAMPY_DRY_RUN` |
 | `-q, --quiet` | `STAMPY_QUIET` |
@@ -783,23 +788,30 @@ scheduled cron job:
 
 ```sh
 # Excluding uploads to be safe in case you copy / paste this, adjust as needed!
-stampy clean --older-than 15m --exclude "uploads/" /srv/example/public
+stampy clean --keep 2 --older-than 15m --exclude "uploads/" /srv/example/public
 ```
 
-The above would delete unreferenced digested files that are older than 15
-minutes to avoid an edge case where the cron job runs exactly when you deploy a
-new version of your app. The 15 minute grace period protects against deleting
-assets that could be used to serve a request during that split second to avoid
-404s. The old set of assets will get cleaned on the next cron job run.
+Combining `--keep` and `--older-than` protects against deploy + clean timing
+issues that can cause 404s when visitors are still loading assets from a
+previous release. Here's 2 real world use cases:
 
-Also, if you're using Docker on your host already and don't want to install
-`stampy` directly you can absolutely run it in a container, just make sure you
-volume mount your assets and adjust the clean path to be based on the volume
-mount in the container. Here's an example:
+- **Infrequent deploys (`--keep 2`):** `--older-than` only checks a file's
+modification time, if you deploy once a week, last week's files are 7 days old
+so `--older-than 15m` alone would immediately delete them
+- **Rapid burst deploys (`--older-than 15m`):** `--keep` only counts files, not
+how old they are, if you push several quick hotfixes in a row, `--keep 2` alone
+would immediately delete files from a few minutes ago
+
+#### Using Docker
+
+If you're using Docker on your host already and don't want to install `stampy`
+directly you can absolutely run it in a container, just make sure you volume
+mount your assets and adjust the clean path to be based on the volume mount in
+the container. Here's an example:
 
 ```sh
 docker container run --rm -v "/srv/example/public:/public" \
-  nickjj/stampy:v0.1.1 clean --older-than 15m --exclude "uploads/" /public
+  nickjj/stampy:v0.1.1 clean --keep 2 --older-than 15m --exclude "uploads/" /public
 ```
 
 Use `--dry-run` when testing and when you're ready you can put it into a daily
@@ -807,10 +819,10 @@ cron job or systemd timer:
 
 ```sh
 # /etc/cron.d/clean-old-assets (prebuilt binary)
-0 7 * * * deploy /usr/local/bin/stampy clean --quiet --older-than 15m --exclude "uploads/" /srv/example/public
+0 7 * * * deploy /usr/local/bin/stampy clean --quiet --keep 2 --older-than 15m --exclude "uploads/" /srv/example/public
 
 # /etc/cron.d/clean-old-assets (Docker)
-0 7 * * * deploy /usr/bin/docker container run --rm -v "/srv/example/public:/public" nickjj/stampy:v0.1.1 clean --quiet --older-than 15m --exclude "uploads/" /public
+0 7 * * * deploy /usr/bin/docker container run --rm -v "/srv/example/public:/public" nickjj/stampy:v0.1.1 clean --quiet --keep 2 --older-than 15m --exclude "uploads/" /public
 ```
 
 ## 🚀 Learn More About Deploying Web Apps

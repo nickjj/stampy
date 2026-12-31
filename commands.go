@@ -20,7 +20,7 @@ var commands = []command{
 	},
 	{
 		name:     "clean",
-		summary:  "Delete unreferenced digested files",
+		summary:  "Delete inactive digested files",
 		examples: indent(cleanExamples, "  "),
 		action:   runClean,
 	},
@@ -63,11 +63,14 @@ stampy clean ./public
 # all supported compressed files and the manifest file itself.
 stampy clean ./public --all
 
-# Only delete unreferenced / stale files that are older than 15 minutes. This
-# is a grace period to avoid race conditions between deploying and cleaning.
-#
-# It's something you can safely run in a daily cron job to clean up old files.
-stampy clean ./public --older-than 15m
+# Keep 2 inactive (old) versions in addition to the version in the manifest.
+# This prevents 404s for pages still referencing assets from recent deploys.
+stampy clean ./public --keep 2
+
+# The same as above but avoid deleting files modified in the last 15 minutes.
+# Combining both protects against infrequent deploys as well as rapidly deploying
+# new versions. This is handy if you run this in a daily cron job to clean files.
+stampy clean ./public --keep 2 --older-than 15m
 
 # Clean multiple directories at once and suppress non-error output.
 stampy clean ./public ./admin/public --quiet
@@ -78,7 +81,7 @@ stampy clean ./public --include '*.css,*.js' --exclude 'vendor/'
 # Clean a directory that used a custom manifest filename.
 stampy clean ./public --manifest cache_manifest.json
 
-# Preview what files would be removed without deleting anything.
+# Preview what files would be deleted without deleting anything.
 stampy clean ./public --dry-run
 `
 )

@@ -470,7 +470,7 @@ test:example:all() {
 }
 
 clean() {
-  # Remove build outputs and temporary test / coverage files
+  # Delete build outputs and temporary test / coverage files
   rm -rf dist/ coverage.out coverage.html c.out .coverage.*
   _go clean -testcache
 }

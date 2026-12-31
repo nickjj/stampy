@@ -41,6 +41,7 @@ type options struct {
 
 	// Specific to clean.
 	all       bool
+	keep      int
 	olderThan time.Duration
 }
 
@@ -166,9 +167,11 @@ func runClean(cmd command, args []string) error {
 	fs := flag.NewFlagSet(cmd.name, flag.ExitOnError)
 
 	var all bool
+	var keep int
 	var olderThan time.Duration
-	fs.BoolVarP(&all, "all", "a", false, "Delete all digested files (even if referenced) and the manifest")
-	fs.DurationVarP(&olderThan, "older-than", "t", 0, "Delete unreferenced files older than `duration` (e.g. 15m, 1h)")
+	fs.BoolVarP(&all, "all", "a", false, "Delete all digested and compressed files (including the manifest)")
+	fs.IntVarP(&keep, "keep", "k", 0, "Number of inactive (old) versions to keep")
+	fs.DurationVarP(&olderThan, "older-than", "t", 0, "Delete inactive versions older than `duration` (e.g. 15m, 1h)")
 
 	setSubcommandUsage(fs, cmd)
 
@@ -177,8 +180,16 @@ func runClean(cmd command, args []string) error {
 		return err
 	}
 
+	if keep < 0 {
+		return fmt.Errorf("invalid --keep %d: cannot be negative", keep)
+	}
+
 	if olderThan < 0 {
 		return fmt.Errorf("invalid --older-than %q: cannot be negative", olderThan)
+	}
+
+	if all && keep > 0 {
+		return errors.New("--keep cannot be used with --all")
 	}
 
 	if all && olderThan > 0 {
@@ -186,6 +197,7 @@ func runClean(cmd command, args []string) error {
 	}
 
 	opts.all = all
+	opts.keep = keep
 	opts.olderThan = olderThan
 
 	targetPaths := fs.Args()
@@ -193,7 +205,7 @@ func runClean(cmd command, args []string) error {
 		return errors.New("missing required target path")
 	}
 
-	return processRoots(targetPaths, "target path", "removed", opts, func(root *os.Root) ([]string, error) {
+	return processRoots(targetPaths, "target path", "deleted", opts, func(root *os.Root) ([]string, error) {
 		return clean(root, opts)
 	})
 }

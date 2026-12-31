@@ -12,7 +12,15 @@ import (
 	"time"
 )
 
-// clean scans the root directory and removes unreferenced digested files (and
+// digestedFile groups a digested file with its compressed variants so they are
+// evaluated and deleted together as a single unit.
+type digestedFile struct {
+	uncompressedPath string
+	latestModTime    time.Time
+	paths            []string
+}
+
+// clean scans the root directory and deletes inactive digested files (and
 // matching compressed files) that match the filter options. When opts.all is
 // true, all digested files, compressed files, and the manifest itself are
 // deleted. Original files are never deleted.
@@ -28,10 +36,8 @@ func clean(root *os.Root, opts options) ([]string, error) {
 		}
 	}
 
-	var removed []string
 	var errs []error
-
-	now := time.Now()
+	digestedFiles := make(map[string]*digestedFile)
 
 	walkErr := fs.WalkDir(root.FS(), ".", func(relPath string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -47,27 +53,40 @@ func clean(root *os.Root, opts options) ([]string, error) {
 			return nil
 		}
 
-		if !isCleanable(relPath, opts, files) {
+		uncompressedPath, ok := isCleanable(relPath, opts, files)
+		if !ok {
 			return nil
 		}
 
-		if opts.olderThan > 0 {
+		var modTime time.Time
+
+		// Only get the file's modified time if we need to.
+		if opts.keep > 0 || opts.olderThan > 0 {
 			info, err := d.Info()
 			if err != nil {
 				errs = append(errs, fmt.Errorf("stat %q: %w", relPath, err))
 				return nil
 			}
 
-			if now.Sub(info.ModTime()) < opts.olderThan {
-				return nil
-			}
+			modTime = info.ModTime()
 		}
 
-		if err := removeFile(root, relPath, opts.dryRun); err != nil {
-			errs = append(errs, fmt.Errorf("removing %q: %w", relPath, err))
-		} else {
-			removed = append(removed, path.Join(root.Name(), relPath))
+		// Pair a digested file with its compressed variants (app-1234.css and
+		// app-1234.css.gz) so --keep counts them as one version rather than
+		// separate files. Both share the latest timestamp when checking --older-than.
+		df := digestedFiles[uncompressedPath]
+		if df == nil {
+			df = &digestedFile{
+				uncompressedPath: uncompressedPath,
+				latestModTime:    modTime,
+			}
+
+			digestedFiles[uncompressedPath] = df
+		} else if modTime.After(df.latestModTime) {
+			df.latestModTime = modTime
 		}
+
+		df.paths = append(df.paths, relPath)
 
 		return nil
 	})
@@ -76,17 +95,59 @@ func clean(root *os.Root, opts options) ([]string, error) {
 		errs = slices.Insert(errs, 0, fmt.Errorf("scanning %q: %w", root.Name(), walkErr))
 	}
 
-	if opts.all {
-		if _, err := root.Stat(opts.manifest); err == nil {
-			if err := removeFile(root, opts.manifest, opts.dryRun); err != nil {
-				errs = append(errs, fmt.Errorf("removing manifest %q: %w", opts.manifest, err))
-			} else {
-				removed = append(removed, path.Join(root.Name(), opts.manifest))
+	// Group digested versions by their original source path so --keep counts
+	// versions per file (e.g., keeping 2 versions of app.css and 2 of app.js)
+	// rather than keeping 2 files total across the entire directory.
+	fileVersions := make(map[string][]*digestedFile)
+	for _, df := range digestedFiles {
+		originalPath := undigestRelPath(df.uncompressedPath)
+		fileVersions[originalPath] = append(fileVersions[originalPath], df)
+	}
+
+	var deleted []string
+	now := time.Now()
+
+	for _, versions := range fileVersions {
+		// Sort newest versions first, breaking timestamp ties alphabetically.
+		slices.SortFunc(versions, func(a, b *digestedFile) int {
+			if cmp := b.latestModTime.Compare(a.latestModTime); cmp != 0 {
+				return cmp
+			}
+
+			return strings.Compare(a.uncompressedPath, b.uncompressedPath)
+		})
+
+		// Skip the newest opts.keep versions. For the rest, leave any version
+		// alone if --older-than is enabled and it isn't old enough yet, otherwise
+		// delete the digested file and its compressed variants.
+		for _, df := range versions[min(opts.keep, len(versions)):] {
+			if opts.olderThan > 0 && now.Sub(df.latestModTime) < opts.olderThan {
+				continue
+			}
+
+			for _, relPath := range df.paths {
+				if err := deleteFile(root, relPath, opts.dryRun); err != nil {
+					errs = append(errs, fmt.Errorf("removing %q: %w", relPath, err))
+				} else {
+					deleted = append(deleted, path.Join(root.Name(), relPath))
+				}
 			}
 		}
 	}
 
-	return removed, errors.Join(errs...)
+	if opts.all {
+		if _, err := root.Stat(opts.manifest); err == nil {
+			if err := deleteFile(root, opts.manifest, opts.dryRun); err != nil {
+				errs = append(errs, fmt.Errorf("removing manifest %q: %w", opts.manifest, err))
+			} else {
+				deleted = append(deleted, path.Join(root.Name(), opts.manifest))
+			}
+		}
+	}
+
+	slices.Sort(deleted)
+
+	return deleted, errors.Join(errs...)
 }
 
 // loadManifest reads the manifest file from root and returns the set of
@@ -115,10 +176,10 @@ func loadManifest(root *os.Root, manifestPath string) (map[string]struct{}, erro
 	return files, nil
 }
 
-// isCleanable determines if a path is a digested file (or a supported compressed
-// file when opts.all is set). It skips files still referenced in the manifest
-// unless opts.all is enabled and accounts for filter options.
-func isCleanable(relPath string, opts options, files map[string]struct{}) bool {
+// isCleanable determines if relPath is an inactive digested file (or any
+// supported compressed file when opts.all is set) and also returns its
+// uncompressed path.
+func isCleanable(relPath string, opts options, files map[string]struct{}) (string, bool) {
 	filename := path.Base(relPath)
 	_, ext := splitExt(filename)
 
@@ -134,15 +195,15 @@ func isCleanable(relPath string, opts options, files map[string]struct{}) bool {
 
 	_, inManifest := files[relPath]
 	if (isDigested && !inManifest) || (opts.all && isCompressed) {
-		return matchesFilter(undigestRelPath(relPath), opts.include, opts.exclude)
+		return relPath, matchesFilter(undigestRelPath(relPath), opts.include, opts.exclude)
 	}
 
-	return false
+	return "", false
 }
 
-// removeFile deletes the relative path to root, ignoring os.ErrNotExist so
-// missing files are treated as already removed.
-func removeFile(root *os.Root, relPath string, dryRun bool) error {
+// deleteFile deletes the relative path to root, ignoring os.ErrNotExist so
+// missing files are treated as already deleted.
+func deleteFile(root *os.Root, relPath string, dryRun bool) error {
 	if !dryRun {
 		if err := root.Remove(relPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
