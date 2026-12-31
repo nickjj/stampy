@@ -219,29 +219,30 @@ Options:
   -d, --dry-run[=true|false]   Preview changes without modifying any files
   -e, --exclude pattern        Glob pattern to ignore (comma-separated or repeated)
   -i, --include pattern        Glob pattern to include (comma-separated or repeated)
-  -k, --keep int               Number of inactive (old) versions to keep
+  -k, --keep int               Number of inactive (old) versions to keep (default 2)
   -m, --manifest filename      Manifest filename inside the output dir (default ".manifest.json")
-  -t, --older-than duration    Delete inactive versions older than duration (e.g. 15m, 1h)
+  -t, --older-than duration    Delete inactive versions older than duration (e.g. 15m, 1h) (default 1h0m0s)
   -q, --quiet[=true|false]     Suppress non-error output
 
 Examples:
-  # Delete digested files and their compressed files from public/ that are no
-  # longer in .manifest.json, leaving original source files and the manifest
-  # file untouched.
+  # Delete inactive digested files (and their compressed files) from public/ that
+  # are no longer in .manifest.json. Original source files and the manifest file
+  # are left untouched.
+  #
+  # Out of the box this is safe to run in cron jobs or after deployments because
+  # it keeps 2 inactive (old) copies and files newer than 1 hour so it avoids
+  # race conditions or timing issues related to deploying and cleaning.
   stampy clean ./public
 
-  # The same as above except it also deletes active files in the manifest file,
-  # all supported compressed files and the manifest file itself.
+  # Only retain assets newer than 15 minutes instead of the 1 hour default.
+  stampy clean ./public --older-than 15m
+
+  # Delete all inactive digested files immediately without keeping old versions.
+  stampy clean ./public --keep 0 --older-than 0
+
+  # Delete everything including active files in the manifest file, all supported
+  # compressed files and the manifest file itself.
   stampy clean ./public --all
-
-  # Keep 2 inactive (old) versions in addition to the version in the manifest.
-  # This prevents 404s for pages still referencing assets from recent deploys.
-  stampy clean ./public --keep 2
-
-  # The same as above but avoid deleting files modified in the last 15 minutes.
-  # Combining both protects against infrequent deploys as well as rapidly deploying
-  # new versions. This is handy if you run this in a daily cron job to clean files.
-  stampy clean ./public --keep 2 --older-than 15m
 
   # Clean multiple directories at once and suppress non-error output.
   stampy clean ./public ./admin/public --quiet
@@ -277,10 +278,11 @@ your manifest (active), all supported compressed files and the manifest file
 itself. Avoid using `--all` on a live server since deleting active assets
 will cause 404s to visitors.
 
-Also, as shown in the examples above, you can use `--keep` and `--older-than`
-by themselves or together to help protect against deployment-related timing
-issues when running `clean` on your server. See [this FAQ
-item](#how-do-you-safely-clean-up-old-digested-files) for more details.
+Also, as shown in the help output and examples above, `--keep 2` and
+`--older-than 1h` are set by default. This prevents timing issues related to
+deploying new versions of your assets and cleaning. See [this FAQ
+item](#how-do-you-safely-clean-up-old-digested-files) for more details. You can
+always set them both to `0` if you want to delete inactive files immediately.
 
 ### Filters (`--exclude` and `--include`)
 
@@ -788,19 +790,19 @@ scheduled cron job:
 
 ```sh
 # Excluding uploads to be safe in case you copy / paste this, adjust as needed!
-stampy clean --keep 2 --older-than 15m --exclude "uploads/" /srv/example/public
+stampy clean --exclude "uploads/" /srv/example/public
 ```
 
-Combining `--keep` and `--older-than` protects against deploy + clean timing
-issues that can cause 404s when visitors are still loading assets from a
-previous release. Here's 2 real world use cases:
+Out of the box `clean` defaults to keeping 2 inactive versions of files and
+any files modified within the last hour to protect against deploy + clean
+timing issues. Both defaults work together:
 
-- **Infrequent deploys (`--keep 2`):** `--older-than` only checks a file's
-modification time, if you deploy once a week, last week's files are 7 days old
-so `--older-than 15m` alone would immediately delete them
-- **Rapid burst deploys (`--older-than 15m`):** `--keep` only counts files, not
-how old they are, if you push several quick hotfixes in a row, `--keep 2` alone
-would immediately delete files from a few minutes ago
+- **Infrequent deploys:** `--older-than` only checks a file's modification
+time, if you deploy once a week then last week's files are 7 days old, so
+`--keep 2` prevents deleting them immediately
+- **Rapid burst deploys:** `--keep` only counts files not how old they are, if
+you push several quick hotfixes in a row, `--older-than 1h` prevents
+immediately deleting files from a few minutes ago
 
 #### Using Docker
 
@@ -811,7 +813,7 @@ the container. Here's an example:
 
 ```sh
 docker container run --rm -v "/srv/example/public:/public" \
-  nickjj/stampy:v0.1.1 clean --keep 2 --older-than 15m --exclude "uploads/" /public
+  nickjj/stampy:v0.1.1 clean --exclude "uploads/" /public
 ```
 
 Use `--dry-run` when testing and when you're ready you can put it into a daily
@@ -819,10 +821,10 @@ cron job or systemd timer:
 
 ```sh
 # /etc/cron.d/clean-old-assets (prebuilt binary)
-0 7 * * * deploy /usr/local/bin/stampy clean --quiet --keep 2 --older-than 15m --exclude "uploads/" /srv/example/public
+0 7 * * * deploy /usr/local/bin/stampy clean --quiet --exclude "uploads/" /srv/example/public
 
 # /etc/cron.d/clean-old-assets (Docker)
-0 7 * * * deploy /usr/bin/docker container run --rm -v "/srv/example/public:/public" nickjj/stampy:v0.1.1 clean --quiet --keep 2 --older-than 15m --exclude "uploads/" /public
+0 7 * * * deploy /usr/bin/docker container run --rm -v "/srv/example/public:/public" nickjj/stampy:v0.1.1 clean --quiet --exclude "uploads/" /public
 ```
 
 ## 🚀 Learn More About Deploying Web Apps

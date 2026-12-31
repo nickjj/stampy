@@ -526,9 +526,9 @@ func TestCLI_CleanInactiveAndOlderThan(t *testing.T) {
 		}
 	}
 
-	// Clean with --older-than 15m deletes only staleCSS (+ .gz) while keeping
-	// staleJS (+ .gz), active files, originals (+ .gz) and the manifest.
-	mustRunCLI(t, "clean", "--older-than", "15m", dir)
+	// Clean with --keep 0 --older-than 15m deletes only staleCSS (+ .gz) while
+	// keeping staleJS (+ .gz), active files, originals (+ .gz) and the manifest.
+	mustRunCLI(t, "clean", "--keep", "0", "--older-than", "15m", dir)
 
 	assertFiles(t, dir, []string{
 		defaultManifestFilename,
@@ -544,9 +544,9 @@ func TestCLI_CleanInactiveAndOlderThan(t *testing.T) {
 		staleJS + ".gz",
 	})
 
-	// Clean without --older-than deletes the remaining inactive files
+	// Clean with --keep 0 --older-than 0 deletes the remaining inactive files
 	// (staleJS + .gz) while keeping active files, originals (+ .gz) and the manifest.
-	mustRunCLI(t, "clean", dir)
+	mustRunCLI(t, "clean", "--keep", "0", "--older-than", "0", dir)
 
 	assertFiles(t, dir, []string{
 		defaultManifestFilename,
@@ -725,6 +725,41 @@ func TestCLI_CleanRetention(t *testing.T) {
 			jsV3 + ".gz",
 			jsV2,
 			jsV2 + ".gz",
+		})
+	})
+
+	t.Run("defaults_keep_2_and_older_than_1h", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+
+		// Stale inactive version older than 1h and beyond the default keep 2.
+		v1 := deploy(t, dir, "css/app.css", "body{color:red}")
+		setAge(t, dir, v1, 4*time.Hour)
+
+		// Two inactive versions older than 1h, both spared by default --keep 2.
+		v2 := deploy(t, dir, "css/app.css", "body{color:green}")
+		setAge(t, dir, v2, 3*time.Hour)
+
+		v3 := deploy(t, dir, "css/app.css", "body{color:yellow}")
+		setAge(t, dir, v3, 2*time.Hour)
+
+		// Active version.
+		v4 := deploy(t, dir, "css/app.css", "body{color:blue}")
+
+		// Zero flags should delete only v1 while keeping active v4 plus v3 and v2.
+		mustRunCLI(t, "clean", dir)
+
+		assertFiles(t, dir, []string{
+			defaultManifestFilename,
+			"css/app.css",
+			"css/app.css.gz",
+			v4,
+			v4 + ".gz",
+			v3,
+			v3 + ".gz",
+			v2,
+			v2 + ".gz",
 		})
 	})
 }
@@ -927,7 +962,7 @@ func TestCLI_CustomManifestAndEnvVars(t *testing.T) {
 	mustRunCLI(t, "digest", keepDir)
 	v3CSS := readManifest(t, keepDir)["app.css"]
 
-	mustRunCLIWithEnv(t, map[string]string{"STAMPY_KEEP": "1"}, "clean", keepDir)
+	mustRunCLIWithEnv(t, map[string]string{"STAMPY_KEEP": "1", "STAMPY_OLDER_THAN": "0"}, "clean", keepDir)
 	assertFiles(t, keepDir, []string{defaultManifestFilename, "app.css", v3CSS, v2CSS})
 
 	// Invalid integer env var fails with a clear error.

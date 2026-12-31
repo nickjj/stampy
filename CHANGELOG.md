@@ -11,6 +11,10 @@ Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - `clean --keep` (`STAMPY_KEEP`) option to keep N copies of inactive (old) digests
 
+### Changed
+
+- Default `clean` to `--keep 2` and `--older-than 1h` to protect against deploy timing issues out of the box
+
 ### Fixed
 
 - When cleaning with `--older-than`, group digested files with their compressed files so they're always kept or deleted together

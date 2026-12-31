@@ -170,8 +170,8 @@ func runClean(cmd command, args []string) error {
 	var keep int
 	var olderThan time.Duration
 	fs.BoolVarP(&all, "all", "a", false, "Delete all digested and compressed files (including the manifest)")
-	fs.IntVarP(&keep, "keep", "k", 0, "Number of inactive (old) versions to keep")
-	fs.DurationVarP(&olderThan, "older-than", "t", 0, "Delete inactive versions older than `duration` (e.g. 15m, 1h)")
+	fs.IntVarP(&keep, "keep", "k", 2, "Number of inactive (old) versions to keep")
+	fs.DurationVarP(&olderThan, "older-than", "t", time.Hour, "Delete inactive versions older than `duration` (e.g. 15m, 1h)")
 
 	setSubcommandUsage(fs, cmd)
 
@@ -188,11 +188,11 @@ func runClean(cmd command, args []string) error {
 		return fmt.Errorf("invalid --older-than %q: cannot be negative", olderThan)
 	}
 
-	if all && keep > 0 {
+	if all && fs.Changed("keep") {
 		return errors.New("--keep cannot be used with --all")
 	}
 
-	if all && olderThan > 0 {
+	if all && fs.Changed("older-than") {
 		return errors.New("--older-than cannot be used with --all")
 	}
 

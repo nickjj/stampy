@@ -61,7 +61,7 @@ func clean(root *os.Root, opts options) ([]string, error) {
 		var modTime time.Time
 
 		// Only get the file's modified time if we need to.
-		if opts.keep > 0 || opts.olderThan > 0 {
+		if !opts.all && (opts.keep > 0 || opts.olderThan > 0) {
 			info, err := d.Info()
 			if err != nil {
 				errs = append(errs, fmt.Errorf("stat %q: %w", relPath, err))
@@ -108,20 +108,23 @@ func clean(root *os.Root, opts options) ([]string, error) {
 	now := time.Now()
 
 	for _, versions := range fileVersions {
-		// Sort newest versions first, breaking timestamp ties alphabetically.
-		slices.SortFunc(versions, func(a, b *digestedFile) int {
-			if cmp := b.latestModTime.Compare(a.latestModTime); cmp != 0 {
-				return cmp
-			}
+		if !opts.all {
+			// Sort newest versions first, breaking timestamp ties alphabetically.
+			slices.SortFunc(versions, func(a, b *digestedFile) int {
+				if cmp := b.latestModTime.Compare(a.latestModTime); cmp != 0 {
+					return cmp
+				}
 
-			return strings.Compare(a.uncompressedPath, b.uncompressedPath)
-		})
+				return strings.Compare(a.uncompressedPath, b.uncompressedPath)
+			})
 
-		// Skip the newest opts.keep versions. For the rest, leave any version
-		// alone if --older-than is enabled and it isn't old enough yet, otherwise
-		// delete the digested file and its compressed variants.
-		for _, df := range versions[min(opts.keep, len(versions)):] {
-			if opts.olderThan > 0 && now.Sub(df.latestModTime) < opts.olderThan {
+			versions = versions[min(opts.keep, len(versions)):]
+		}
+
+		// Delete the digested file and its compressed variants unless --older-than
+		// is enabled (and --all is not) and the version isn't old enough yet.
+		for _, df := range versions {
+			if !opts.all && opts.olderThan > 0 && now.Sub(df.latestModTime) < opts.olderThan {
 				continue
 			}
 

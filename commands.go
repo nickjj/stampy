@@ -54,23 +54,24 @@ stampy digest ./public --include '*/**/*'
 `
 
 	cleanExamples = `
-# Delete digested files and their compressed files from public/ that are no
-# longer in .manifest.json, leaving original source files and the manifest
-# file untouched.
+# Delete inactive digested files (and their compressed files) from public/ that
+# are no longer in .manifest.json. Original source files and the manifest file
+# are left untouched.
+#
+# Out of the box this is safe to run in cron jobs or after deployments because
+# it keeps 2 inactive (old) copies and files newer than 1 hour so it avoids
+# race conditions or timing issues related to deploying and cleaning.
 stampy clean ./public
 
-# The same as above except it also deletes active files in the manifest file,
-# all supported compressed files and the manifest file itself.
+# Only retain assets newer than 15 minutes instead of the 1 hour default.
+stampy clean ./public --older-than 15m
+
+# Delete all inactive digested files immediately without keeping old versions.
+stampy clean ./public --keep 0 --older-than 0
+
+# Delete everything including active files in the manifest file, all supported
+# compressed files and the manifest file itself.
 stampy clean ./public --all
-
-# Keep 2 inactive (old) versions in addition to the version in the manifest.
-# This prevents 404s for pages still referencing assets from recent deploys.
-stampy clean ./public --keep 2
-
-# The same as above but avoid deleting files modified in the last 15 minutes.
-# Combining both protects against infrequent deploys as well as rapidly deploying
-# new versions. This is handy if you run this in a daily cron job to clean files.
-stampy clean ./public --keep 2 --older-than 15m
 
 # Clean multiple directories at once and suppress non-error output.
 stampy clean ./public ./admin/public --quiet
