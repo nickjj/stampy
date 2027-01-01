@@ -48,7 +48,7 @@ in a directory with a manifest, you can use it.
 1. Build or bundle your assets like usual (or skip this step if you don't use a bundler)
 2. When you build or deploy your app, Stampy gets run, digests and / or compresses your assets and creates a `.manifest.json` file that maps human filenames like `app.css` into `app-$HASH.css`
 3. Add a small template helper (~10–30 lines) to look up human paths through `.manifest.json`
-    - We'll go over examples with a few popular tech stacks and even support an optional CDN
+    - We'll go over [examples with a few popular tech stacks](examples/) and even support an optional CDN
 
 Don't sweat step 3. It's all straight forward code and the beauty of this is
 you have 100% complete control on how this is implemented while Stampy remains
