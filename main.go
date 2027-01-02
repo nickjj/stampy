@@ -25,13 +25,7 @@ func main() {
 	}
 
 	if err := run(os.Args[1:]); err != nil {
-		if joined, ok := err.(interface{ Unwrap() []error }); ok {
-			for _, e := range joined.Unwrap() {
-				fmt.Fprintf(os.Stderr, "error: %v\n", e)
-			}
-		} else {
-			fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		}
+		printErrors(err)
 
 		helpCmd := "stampy --help"
 
@@ -371,4 +365,18 @@ Commands:`)
 	fmt.Fprintln(os.Stderr, `  version  Print version information
 
 Run 'stampy <command> --help' for command-specific options and examples.`)
+}
+
+// printErrors writes each error in err to stderr, recursively unwrapping any
+// joined errors so every error gets its own "error: " prefix.
+func printErrors(err error) {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, e := range joined.Unwrap() {
+			printErrors(e)
+		}
+
+		return
+	}
+
+	fmt.Fprintf(os.Stderr, "error: %v\n", err)
 }

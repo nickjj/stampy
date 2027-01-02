@@ -7,6 +7,10 @@ Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Prefix every individual error with `error: ` when multiple errors occur across multiple directories
+
 ## [v0.2.0] - 2026-12-31
 
 ### Added

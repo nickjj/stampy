@@ -1414,3 +1414,58 @@ func TestCLI_ValidationErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestCLI_NestedJoinedErrors(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("chmod 0000 does not prevent file reads on Windows")
+	}
+
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses file permission checks")
+	}
+
+	t.Parallel()
+
+	dirA := t.TempDir()
+	dirB := t.TempDir()
+
+	seedFiles(t, dirA, map[string]string{
+		"a1.css": "a1{}",
+		"a2.css": "a2{}",
+	})
+	seedFiles(t, dirB, map[string]string{
+		"b1.css": "b1{}",
+		"b2.css": "b2{}",
+	})
+
+	for _, path := range []string{
+		filepath.Join(dirA, "a1.css"),
+		filepath.Join(dirA, "a2.css"),
+		filepath.Join(dirB, "b1.css"),
+		filepath.Join(dirB, "b2.css"),
+	} {
+		if err := os.Chmod(path, 0o000); err != nil {
+			t.Fatalf("chmod %s: %v", path, err)
+		}
+
+		// Restore permissions so t.TempDir() cleanup can remove the files cleanly.
+		t.Cleanup(func() {
+			_ = os.Chmod(path, 0o644)
+		})
+	}
+
+	stdout, stderr, code := runCLI(t, "digest", dirA, dirB)
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1\nstderr:\n%s", code, stderr)
+	}
+	if stdout != "" {
+		t.Errorf("expected empty stdout, got %q", stdout)
+	}
+
+	assertContainsAll(t, "stderr", stderr, []string{
+		`error: processing "a1.css":`,
+		`error: processing "a2.css":`,
+		`error: processing "b1.css":`,
+		`error: processing "b2.css":`,
+	})
+}
