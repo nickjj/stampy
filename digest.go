@@ -19,6 +19,11 @@ import (
 // digest scans the input path and concurrently processes files that match the
 // filter options. It also writes out the manifest JSON file.
 func digest(inRoot, outRoot *os.Root, opts options) ([]string, error) {
+	var err error
+	if opts, err = opts.normalize(); err != nil {
+		return nil, err
+	}
+
 	sameRoot := inRoot == outRoot
 
 	// We're doing all of this extra work because input and output roots can be

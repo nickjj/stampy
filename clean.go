@@ -25,6 +25,15 @@ type digestedFile struct {
 // true, all digested files, compressed files, and the manifest itself are
 // deleted. Original files are never deleted.
 func clean(root *os.Root, opts options) ([]string, error) {
+	var err error
+	if opts, err = opts.normalize(); err != nil {
+		return nil, err
+	}
+
+	if err := opts.validateClean(); err != nil {
+		return nil, err
+	}
+
 	var files map[string]struct{}
 
 	if !opts.all {

@@ -1336,7 +1336,7 @@ func TestCLI_ValidationErrors(t *testing.T) {
 		{
 			name:    "clean negative --keep",
 			args:    []string{"clean", "--keep", "-1", dirA},
-			wantErr: []string{"error: invalid --keep -1: cannot be negative"},
+			wantErr: []string{"error: invalid keep -1: cannot be negative"},
 		},
 		{
 			name:    "clean --keep with --all",
@@ -1346,7 +1346,7 @@ func TestCLI_ValidationErrors(t *testing.T) {
 		{
 			name:    "clean negative --older-than",
 			args:    []string{"clean", "--older-than", "-5m", dirA},
-			wantErr: []string{`error: invalid --older-than "-5m0s": cannot be negative`},
+			wantErr: []string{`error: invalid older-than "-5m0s": cannot be negative`},
 		},
 		{
 			name:    "clean --older-than with --all",
@@ -1356,27 +1356,27 @@ func TestCLI_ValidationErrors(t *testing.T) {
 		{
 			name:    "invalid manifest path separator",
 			args:    []string{"digest", "--manifest", "sub/manifest.json", dirA},
-			wantErr: []string{`error: invalid --manifest: "sub/manifest.json" must be a filename without path separators`},
+			wantErr: []string{`error: invalid manifest: "sub/manifest.json" must be a filename without path separators`},
 		},
 		{
 			name:    "empty manifest filename",
 			args:    []string{"digest", "--manifest", " ", dirA},
-			wantErr: []string{"error: invalid --manifest: cannot be empty"},
+			wantErr: []string{"error: invalid manifest: cannot be empty"},
 		},
 		{
 			name:    "invalid include glob pattern",
 			args:    []string{"digest", "--include", "[bad", dirA},
-			wantErr: []string{`error: invalid --include: "[bad": invalid glob pattern`},
+			wantErr: []string{`error: invalid include: "[bad": invalid glob pattern`},
 		},
 		{
 			name:    "invalid exclude glob pattern",
 			args:    []string{"clean", "--exclude", "[bad", dirA},
-			wantErr: []string{`error: invalid --exclude: "[bad": invalid glob pattern`},
+			wantErr: []string{`error: invalid exclude: "[bad": invalid glob pattern`},
 		},
 		{
 			name:    "empty exclude item",
 			args:    []string{"clean", "--exclude", "*.ico,", dirA},
-			wantErr: []string{"error: invalid --exclude: cannot be empty"},
+			wantErr: []string{"error: invalid exclude: cannot be empty"},
 		},
 		{
 			name:    "unsupported compressor",
