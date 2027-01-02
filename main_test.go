@@ -1394,7 +1394,7 @@ func TestCLI_ValidationErrors(t *testing.T) {
 		tests = append(tests, testCase{
 			name:    "manifest with windows drive volume",
 			args:    []string{"digest", "--manifest", "C:.manifest.json", dirA},
-			wantErr: []string{`error: invalid --manifest: "C:.manifest.json" must be a filename without path separators`},
+			wantErr: []string{`error: invalid manifest: "C:.manifest.json" must be a filename without path separators`},
 		})
 	}
 
